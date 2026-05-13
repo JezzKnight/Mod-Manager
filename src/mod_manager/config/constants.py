@@ -1,14 +1,12 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 from PySide6.QtCore import QSize
-
 
 APP_TITLE = "MOD Manager"
 CONFIG_FILE = "mod_manager_config.json"
 DISABLED_PREFIX = "DISABLED "
 
-CHAR_ICON_REL = ("Resource", "icon")
+CHAR_ICON_REL = ("resources", "icons")
 ASSETS_DIR = "assets"
 WINDOW_ICON = "favicon.ico"
 

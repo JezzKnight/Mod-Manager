@@ -1,12 +1,12 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
-from .constants import THUMB_SIZE
-from .models import ModEntry
+from ...config.constants import THUMB_SIZE
+from ...models.mod_entry import ModEntry
+from ..styles import mod_card_style, mod_state_style
 
 
 class ModCard(QFrame):
@@ -46,21 +46,7 @@ class ModCard(QFrame):
 
     def refresh(self, mod: ModEntry) -> None:
         self.mod = mod
-        bg = "#2a2a2a" if mod.disabled else "#f0f0f0"
-        fg = "#999999" if mod.disabled else "#333333"
-        state_fg = "#c62828" if mod.disabled else "#2e7d32"
-        self.setStyleSheet(
-            f"""
-            ModCard {{
-                background: {bg};
-                border: 2px solid #b0b0b0;
-            }}
-            QLabel {{
-                background: {bg};
-                color: {fg};
-            }}
-            """
-        )
+        self.setStyleSheet(mod_card_style(mod.disabled))
 
         pix = QPixmap(mod.preview_path) if mod.preview_path else QPixmap()
         if not pix.isNull():
@@ -72,4 +58,4 @@ class ModCard(QFrame):
 
         self.name_label.setText(mod.display_name)
         self.state_label.setText("Disabled" if mod.disabled else "Enabled")
-        self.state_label.setStyleSheet(f"color: {state_fg}; background: {bg};")
+        self.state_label.setStyleSheet(mod_state_style(mod.disabled))

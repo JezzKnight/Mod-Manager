@@ -1,16 +1,15 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import os
 import sys
 
-from .constants import ASSETS_DIR, CHAR_ICON_REL, CONFIG_FILE, WINDOW_ICON
+from ..config.constants import ASSETS_DIR, CHAR_ICON_REL, CONFIG_FILE, WINDOW_ICON
 
 
 def base_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
 def config_path() -> str:

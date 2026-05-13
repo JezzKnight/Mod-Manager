@@ -1,11 +1,10 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import sys
 
 from PySide6.QtWidgets import QApplication
 
-from .controller import ModManagerWindow
+from .ui.main_window import ModManagerWindow
 
 
 def main() -> None:

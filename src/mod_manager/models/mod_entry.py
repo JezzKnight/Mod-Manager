@@ -1,14 +1,6 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class Character:
-    name: str
-    path: str
-    icon_path: str
 
 
 @dataclass(frozen=True)
@@ -18,3 +10,10 @@ class ModEntry:
     display_name: str
     disabled: bool
     preview_path: str | None = None
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    total: int
+    created: int
+    errors: tuple[str, ...] = ()
