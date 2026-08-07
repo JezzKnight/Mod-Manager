@@ -766,3 +766,99 @@
 - 新增 `TestHumanToRawRoundTrip`（方向键、Space、Num0 写回 `VK_*`）
 - 新增 `TestParseShortcuts`（鼠标过滤、备份文件跳过、多 key 逐条产出、`$active == 0` 过滤、标签规则）
 - 新增 `TestUpdateKeyInIni` 多 key 节全量更新、无 `key=` 节抛错用例；`tests/` 目录 gitignored，本地 `pytest tests/` 共 60 项全部通过
+
+
+---
+
+## v2.4.0 — MOD 界面拖拽压缩包自动解压导入
+
+**日期**: 2026-08-07
+
+**背景**: 用户希望在 MOD 界面直接拖入 `.zip / .7z / .rar` 压缩包即可安装 MOD。原「Add Mod」按钮只是把压缩包**复制**进角色目录，而 `list_mods` 只把子文件夹识别为 MOD，复制进去的压缩包永远不会出现在列表里，功能无效。本次实现：拖拽（及 Add Mod 按钮）→ 后台线程解压到当前角色目录 → 网格刷新；原压缩包保留在原位置不动。已确认三项行为决策：**智能解压**（单顶层文件夹直接成为 MOD，多条目/散装包进同名文件夹）、**重名冲突跳过并提示**、**Add Mod 按钮一并改造**。
+
+### 新增 `src/mod_manager/utils/archives.py`（纯解压引擎，无 Qt 依赖）
+
+- `ARCHIVE_EXTS = {".7z", ".zip", ".rar"}`
+- `extract_archive(archive_path, dest_dir)` 按扩展名分发：
+  - `.7z`：惰性 `import py7zr` → `SevenZipFile(...).extractall()`
+  - `.rar`：`_find_rar_tool()` 自动定位 UnRAR / WinRAR / 7-Zip（`shutil.which` + Program Files 常见路径），按工具组命令（UnRAR `x -y`、WinRAR `x -o+ -y`、7z `x -y -o<dest>`），`subprocess.run(check=True)`；找不到工具抛 `FileNotFoundError`（带中文提示）
+  - `.zip`：`zipfile.ZipFile(..., metadata_encoding="utf-8").extractall()`，捕获 `UnicodeDecodeError` 后用 `metadata_encoding="gbk"` 重试，兼容中文 Windows 制作的 GBK 文件名压缩包
+
+### `src/mod_manager/services/mod_service.py`
+
+- 删除无效的 `import_mod_archives`（复制实现），新增 `extract_single_archive(character, archive_path) -> str | None`：
+  - 校验角色目录 / 文件存在 / 扩展名
+  - `tempfile.TemporaryDirectory()` 解压 → 智能布局：单顶层目录直接 `shutil.move` 移入角色目录成为 MOD；多条目/单文件则包进「压缩包名」同名文件夹逐条移入
+  - **冲突检查在任何写入之前**：`os.path.exists`（NTFS 大小写不敏感，天然覆盖 `MyMod` vs `mymod`）命中即返回「已存在同名文件夹: X」，不覆盖、不自动改名
+  - 用 `shutil.move` 而非 `os.rename`（临时目录在 C 盘、角色目录可能在其他盘，避免 `EXDEV`）
+  - 包裹分支局部 try/except，失败先清理目标再抛，避免残留半个 MOD
+- 新增模块级 `_sanitize_folder_name`：剔除 `<>:"/\|?*` 与首尾点/空格，空回退 `"MOD"`，Windows 保留名（`CON`/`NUL`/`COM1-9`/`LPT1-9`）加 `_` 前缀
+
+### `src/mod_manager/ui/workers.py`
+
+- 重构 `ExtractWorker.run()`：内联格式分发替换为调用 `archives.extract_archive`（仓库页获得 7-Zip 兜底 + GBK zip 支持），删除 `_find_winrar()`
+- 新增 `ModImportWorker(QThread)`：信号 `progress(str)/error(str)/finished()`，逐个压缩包调 `extract_single_archive`，成功发 progress、失败/跳过发 error
+
+### `src/mod_manager/ui/widgets/mod_viewer.py`
+
+- 新增信号 `archive_dropped = Signal(list)`；`ModViewer` 启用 `setAcceptDrops(True)`，实现 `dragEnterEvent/dragMoveEvent/dropEvent`，仅接受扩展名为 `.7z/.zip/.rar` 的本地文件 URL；拖到整个网格（含卡片与空白区）均生效
+
+### `src/mod_manager/ui/main_window.py`
+
+- 接线 `mod_viewer.archive_dropped → _on_archive_dropped`
+- 新增 `_start_mod_import(character, paths)`：持有 `self._mod_import_worker` 引用防 GC，**`isRunning()` 并发守卫**防连拖两次竞争；progress→InfoBar 成功、error→InfoBar 警告、finished→`rebuild_mod_grid()` 刷新
+- 重写 `add_mod_files`：「Add Mod」按钮改为文件选择后走同一解压导入流程（不再复制）
+
+### `src/mod_manager/config/constants.py`
+
+- `ARCHIVE_FILTER` 由 `*.zip *.rar *.7z *.tar *.gz` 收敛为 `*.zip *.rar *.7z`，与导入能力对齐
+
+### 依赖声明
+
+- `requirements.txt` 与 `pyproject.toml` 均追加 `py7zr>=1.0`（此前仅为环境中的未声明运行时依赖；本会话中 requirements.txt 曾被意外删除，已按原内容恢复并追加）
+
+### 测试
+
+- 新增 `tests/test_archives.py`：zip 往返、GBK 文件名 zip 还原（字节级构造无 UTF-8 标志的包）、不支持扩展名抛 `ValueError`、7z 往返、rar 往返（Rar.exe 建包 + 自动定位工具解压）
+- 扩展 `tests/test_services.py`：`extract_single_archive` 单顶层目录直达 / 多条目包裹 / 单文件包裹 / 冲突跳过 / 大小写冲突 / 不支持格式 / 空压缩包 / 原压缩包未被修改，共 8 个用例
+- 本地 `pytest tests/` 共 **73 项全部通过**（tests/ 目录 gitignored）
+
+
+---
+
+## v2.4.1 — MOD 界面三项交互优化
+
+**日期**: 2026-08-07
+
+**背景**: 三项 UI 调整：(1) MOD 界面工具栏新增「打开角色文件夹」按钮；(2) 设置页游戏路径仅在其游戏开关开启时展示；(3) 游戏切换按钮由固定宽度均分改为等宽胶囊、随开启游戏数量向后延伸。
+
+### 新增 `src/mod_manager/ui/widgets/game_selector.py`
+
+- `GameSelector(QWidget)`：一排等宽 `PillPushButton` 的游戏切换条，取代 `SegmentedWidget`
+  - **等宽**：所有按钮取相同固定宽度（按已显示游戏名中最宽者计算，最小 80px），长度一致
+  - **内容自适应**：容器按内容收缩，不拉伸填满工具栏；每多开一个游戏，胶囊条就向后多一个等宽段
+  - 按钮 `setCheckable + setAutoExclusive`，高亮当前游戏；`game_selected` 信号、`set_games()` / `set_active_game()` 接口与旧 SegmentedWidget 保持一致
+
+### `src/mod_manager/ui/pages/home_page.py` / `editor_page.py`
+
+- 游戏选择器由 `SegmentedWidget` 替换为 `GameSelector`（MOD 界面与角色列表界面均生效），`set_games` / `set_active_game` 内部调用同步更新
+
+### `src/mod_manager/ui/widgets/mod_viewer.py`
+
+- 工具栏在「Add Mod」与「刷新」之间新增 `folder_btn`（`FluentIcon.FOLDER`，tooltip「打开角色 MOD 文件夹」）
+- 新增信号 `open_folder_requested = Signal()`
+
+### `src/mod_manager/ui/main_window.py`
+
+- 接线 `open_folder_requested → _open_mod_folder`：取当前选中角色，`os.startfile(character.path)` 在资源管理器中打开其 MOD 文件夹；无角色则 InfoBar 提示，失败抛错误 InfoBar
+
+### `src/mod_manager/ui/pages/settings_page.py`
+
+- 游戏路径卡片初始 `setVisible(False)`，仅在对应游戏开关开启时展示
+- 游戏开关 `checkedChanged` 现在直接驱动该游戏路径卡的显隐（`_on_game_switch_toggled`），同时照常发出 `game_enabled_changed`
+- `set_game_enabled()` 同步设置开关状态与路径卡显隐，进入设置页刷新（`_refresh_settings_paths`）时保持一致
+
+### 验证
+
+- 无头（`QT_QPA_PLATFORM=offscreen`）冒烟：GameSelector 等宽（84px）、5 游戏按钮、active 高亮、页面正常构建、设置页路径卡随开关显隐
+- `pytest tests/` 73 项全部通过；`main_window` 导入正常

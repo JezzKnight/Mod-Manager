@@ -21,7 +21,7 @@
   },
   "repo_folder": "D:\\Project\\Mod Manager\\test\\lib",
   "game_enabled": {
-    "终末地": false,
+    "终末地": true,
     "崩坏:星穹铁道": false,
     "原神": false
   },

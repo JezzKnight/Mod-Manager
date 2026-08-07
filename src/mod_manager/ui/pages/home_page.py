@@ -12,7 +12,6 @@ from qfluentwidgets import (
     CardWidget,
     FluentIcon,
     ScrollArea,
-    SegmentedWidget,
     SwitchButton,
     ToolButton,
     qconfig,
@@ -20,6 +19,7 @@ from qfluentwidgets import (
 from qfluentwidgets.common.style_sheet import isDarkTheme
 
 from ...config.constants import GAME_NAMES
+from ..widgets.game_selector import GameSelector
 
 
 class HomePage(QWidget):
@@ -42,9 +42,9 @@ class HomePage(QWidget):
 
         # Game selector
         self._game_names: tuple[str, ...] = GAME_NAMES
-        self.game_selector = SegmentedWidget(self)
-        for name in self._game_names:
-            self.game_selector.addItem(routeKey=name, text=name, onClick=lambda _checked=None, n=name: self.game_selected.emit(n))
+        self.game_selector = GameSelector(self)
+        self.game_selector.game_selected.connect(self.game_selected.emit)
+        self.game_selector.set_games(self._game_names)
         toolbar_layout.addWidget(self.game_selector)
 
         toolbar_layout.addStretch()
@@ -122,12 +122,8 @@ class HomePage(QWidget):
         )
 
     def set_active_game(self, name: str) -> None:
-        self.game_selector.blockSignals(True)
-        self.game_selector.setCurrentItem(name)
-        self.game_selector.blockSignals(False)
+        self.game_selector.set_active_game(name)
 
     def set_games(self, game_names: tuple[str, ...]) -> None:
         self._game_names = game_names
-        self.game_selector.clear()
-        for name in game_names:
-            self.game_selector.addItem(routeKey=name, text=name, onClick=lambda _checked=None, n=name: self.game_selected.emit(n))
+        self.game_selector.set_games(game_names)

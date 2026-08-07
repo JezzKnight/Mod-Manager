@@ -52,13 +52,13 @@ class SettingsPage(QWidget):
                 parent=self,
             )
             card.switchButton.checkedChanged.connect(
-                lambda checked, n=name: self.game_enabled_changed.emit(n, checked)
+                lambda checked, n=name: self._on_game_switch_toggled(n, checked)
             )
             self._game_enabled_group.addSettingCard(card)
             self._game_switches[name] = card
         root.addWidget(self._game_enabled_group)
 
-        # Game paths
+        # Game paths (visible only while the corresponding game is enabled)
         self._path_group = SettingCardGroup("游戏路径", self)
         for name in GAME_NAMES:
             card = PushSettingCard(
@@ -69,6 +69,7 @@ class SettingsPage(QWidget):
                 parent=self,
             )
             card.clicked.connect(lambda n=name: self.folder_choose_requested.emit(n))
+            card.setVisible(False)
             self._path_group.addSettingCard(card)
             self.folder_cards[name] = card
         root.addWidget(self._path_group)
@@ -113,6 +114,11 @@ class SettingsPage(QWidget):
             f"color: {'#ffffff' if dark else '#333333'}; font-size: 22px; font-weight: bold; border: none; background: transparent;"
         )
 
+    def _on_game_switch_toggled(self, game_name: str, enabled: bool) -> None:
+        if game_name in self.folder_cards:
+            self.folder_cards[game_name].setVisible(enabled)
+        self.game_enabled_changed.emit(game_name, enabled)
+
     def _on_theme_toggled(self, checked: bool) -> None:
         setTheme(Theme.DARK if checked else Theme.LIGHT)
 
@@ -128,3 +134,5 @@ class SettingsPage(QWidget):
             self._game_switches[name].switchButton.blockSignals(True)
             self._game_switches[name].switchButton.setChecked(enabled)
             self._game_switches[name].switchButton.blockSignals(False)
+        if name in self.folder_cards:
+            self.folder_cards[name].setVisible(enabled)

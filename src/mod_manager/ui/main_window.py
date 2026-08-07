@@ -34,7 +34,7 @@ from .pages.home_page import HomePage
 from .pages.repo_page import RepositoryPage
 from .pages.settings_page import SettingsPage
 from .widgets.mod_viewer import ModViewer
-from .workers import ExtractWorker
+from .workers import ExtractWorker, ModImportWorker
 
 
 class _NewCharacterDialog(MessageBoxBase):
@@ -156,6 +156,8 @@ class ModManagerWindow(FluentWindow):
         hb.mod_viewer.delete_mod_requested.connect(self._delete_enabled_mod)
         hb.mod_viewer.shortcut_edit_requested.connect(self._edit_shortcut_key)
         hb.mod_viewer.preview_import_requested.connect(self._show_preview_import)
+        hb.mod_viewer.archive_dropped.connect(self._on_archive_dropped)
+        hb.mod_viewer.open_folder_requested.connect(self._open_mod_folder)
         hb.game_selected.connect(self._switch_game)
         hb.pin_switch.checkedChanged.connect(self._toggle_pin)
         eb.game_selected.connect(self._switch_editor_game)
@@ -616,10 +618,45 @@ class ModManagerWindow(FluentWindow):
         paths, _ = QFileDialog.getOpenFileNames(self, "选择 MOD 文件", base_dir(), ARCHIVE_FILTER)
         if not paths:
             return
-        result = self.mod_service.import_mod_archives(character, paths)
-        if result.errors:
-            InfoBar.warning(title="部分导入失败", content="\n".join(result.errors[:6]), parent=self, duration=5000)
-        self.set_status(f"Imported {result.created} mod file(s).")
+        self._start_mod_import(character, paths)
+
+    def _on_archive_dropped(self, paths) -> None:
+        character = self.selected_character
+        if character is None:
+            InfoBar.info(title="提示", content="请先选择一个角色", parent=self, duration=3000)
+            return
+        self._start_mod_import(character, paths)
+
+    def _start_mod_import(self, character, paths) -> None:
+        if not paths:
+            return
+        if getattr(self, "_mod_import_worker", None) is not None and self._mod_import_worker.isRunning():
+            InfoBar.info(title="提示", content="正在导入，请稍候", parent=self, duration=3000)
+            return
+        self._mod_import_worker = ModImportWorker(character, paths)
+        self._mod_import_worker.progress.connect(
+            lambda msg: InfoBar.success(title="导入完成", content=msg, parent=self, duration=3000)
+        )
+        self._mod_import_worker.error.connect(
+            lambda msg: InfoBar.warning(title="导入失败", content=msg, parent=self, duration=5000)
+        )
+        self._mod_import_worker.finished.connect(self._on_mod_import_finished)
+        self._mod_import_worker.start()
+        self.set_status(f"正在导入 {len(paths)} 个文件...")
+
+    def _on_mod_import_finished(self) -> None:
+        self.rebuild_mod_grid()
+        self.set_status("导入完成")
+
+    def _open_mod_folder(self) -> None:
+        character = self.selected_character
+        if character is None:
+            InfoBar.info(title="提示", content="请先选择一个角色", parent=self, duration=3000)
+            return
+        try:
+            os.startfile(character.path)
+        except OSError as exc:
+            InfoBar.error(title="打开失败", content=str(exc), parent=self, duration=5000)
 
     def refresh_all(self) -> None:
         self.scan_characters()

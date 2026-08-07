@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import QScrollBar, QStyle, QStyleOptionSlider
 from qfluentwidgets import FluentIcon, FlowLayout, PrimaryPushButton, ScrollArea, ToolButton, qconfig
 from qfluentwidgets.common.style_sheet import isDarkTheme
 
+from ...utils.archives import ARCHIVE_EXTS
 from ...utils.ini_parser import parse_shortcuts
 from ..workers import PreviewLoader
 
@@ -315,12 +318,15 @@ class ModViewer(QWidget):
     grid_mod_clicked = Signal(object)      # ModEntry — toggle enable/disable
     add_mod_clicked = Signal()             # Add Mod button
     refresh_clicked = Signal()             # Refresh button
+    open_folder_requested = Signal()       # Open current character's mod folder in Explorer
     delete_mod_requested = Signal()        # Delete the single enabled mod
     shortcut_edit_requested = Signal(object)  # ShortcutEntry — edit request
     preview_import_requested = Signal(object)  # ModEntry — right-click import preview
+    archive_dropped = Signal(list)         # list[str] — dropped archive paths
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setAcceptDrops(True)
         self._mods: list = []
         self._shortcut_cache: dict[str, list] = {}
 
@@ -335,6 +341,10 @@ class ModViewer(QWidget):
         self.add_mod_btn = PrimaryPushButton(FluentIcon.ADD, "Add Mod")
         self.add_mod_btn.clicked.connect(self.add_mod_clicked.emit)
         toolbar.addWidget(self.add_mod_btn)
+        self.folder_btn = ToolButton(FluentIcon.FOLDER, self)
+        self.folder_btn.setToolTip("打开角色 MOD 文件夹")
+        self.folder_btn.clicked.connect(self.open_folder_requested.emit)
+        toolbar.addWidget(self.folder_btn)
         self.refresh_btn = ToolButton(FluentIcon.SYNC, self)
         self.refresh_btn.clicked.connect(self.refresh_clicked.emit)
         toolbar.addWidget(self.refresh_btn)
@@ -413,6 +423,39 @@ class ModViewer(QWidget):
             self._grid_cards[idx]._mod = mods[idx]
             self._grid_cards[idx]._apply_border()
         self._update_shortcuts()
+
+    # ------------------------------------------------------------------
+    # Drag & drop (archive import)
+    # ------------------------------------------------------------------
+
+    def _archive_urls(self, mimeData) -> list[str]:
+        if not mimeData.hasUrls():
+            return []
+        return [
+            u.toLocalFile()
+            for u in mimeData.urls()
+            if u.isLocalFile() and os.path.splitext(u.toLocalFile())[1].lower() in ARCHIVE_EXTS
+        ]
+
+    def dragEnterEvent(self, event) -> None:
+        if self._archive_urls(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        if self._archive_urls(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:
+        paths = [p for p in self._archive_urls(event.mimeData()) if os.path.isfile(p)]
+        if paths:
+            self.archive_dropped.emit(paths)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
 
     # ------------------------------------------------------------------
     # Grid

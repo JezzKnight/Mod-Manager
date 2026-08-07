@@ -25,7 +25,7 @@ PREVIEW_NAMES = (
 )
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
-ARCHIVE_FILTER = "Archive files (*.zip *.rar *.7z *.tar *.gz);;All files (*.*)"
+ARCHIVE_FILTER = "Archive files (*.zip *.rar *.7z);;All files (*.*)"
 IMAGE_FILTER = "Image files (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;All files (*.*)"
 
 THUMB_SIZE = QSize(280, 210)
