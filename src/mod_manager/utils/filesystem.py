@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from ..config.constants import DISABLED_PREFIX, IMAGE_EXTENSIONS, PREVIEW_NAMES
+from ..config.constants import DISABLED_PREFIX
 
 
 def safe_listdir(path: str) -> list[str]:
@@ -37,18 +37,11 @@ def toggle_mod_name(folder_name: str) -> str:
 
 
 def find_preview_image(mod_folder: str) -> str | None:
-    names_lower = {name.lower(): name for name in safe_listdir(mod_folder)}
-    for wanted in PREVIEW_NAMES:
-        if wanted in names_lower:
-            path = os.path.join(mod_folder, names_lower[wanted])
-            if os.path.isfile(path):
-                return path
-
-    for name in sorted(names_lower.values(), key=str.lower):
-        path = os.path.join(mod_folder, name)
-        if name.lower().endswith(IMAGE_EXTENSIONS) and os.path.isfile(path):
-            return path
-    return None
+    path = os.path.join(mod_folder, "preview.png")
+    if os.path.isfile(path):
+        return path
+    parent_path = os.path.join(os.path.dirname(mod_folder), "preview.png")
+    return parent_path if os.path.isfile(parent_path) else None
 
 
 def parse_character_list(data: Any) -> list[str]:

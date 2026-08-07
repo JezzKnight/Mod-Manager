@@ -17,23 +17,23 @@ class CharacterService:
     def character_path(main_folder: str, name: str) -> str:
         return os.path.join(main_folder, name)
 
-    def list_characters(self, main_folder: str) -> list[Character]:
+    def list_characters(self, main_folder: str, game_name: str = "") -> list[Character]:
         if not main_folder or not is_dir(main_folder):
             return []
         return [
-            Character(name=name, path=self.character_path(main_folder, name), icon_path=character_icon_path(name))
+            Character(name=name, path=self.character_path(main_folder, name), icon_path=character_icon_path(name, game_name))
             for name in safe_listdir(main_folder)
             if is_dir(self.character_path(main_folder, name))
         ]
 
-    def create_character(self, main_folder: str, name: str) -> Character:
+    def create_character(self, main_folder: str, name: str, game_name: str = "") -> Character:
         if any(ch in name for ch in r'\/:*?"<>|'):
             raise ValueError(r'名称不能包含 \ / : * ? " < > |')
         path = self.character_path(main_folder, name)
         if is_dir(path):
             raise FileExistsError("该文件夹已存在")
         os.makedirs(path, exist_ok=True)
-        return Character(name=name, path=path, icon_path=character_icon_path(name))
+        return Character(name=name, path=path, icon_path=character_icon_path(name, game_name))
 
     def delete_character(self, character: Character) -> None:
         shutil.rmtree(character.path)
@@ -63,3 +63,15 @@ class CharacterService:
             raise ValueError("无法读取该图片")
         if not pix.save(character.icon_path, "PNG"):
             raise OSError("无法保存头像")
+
+    def rename_character(self, character: Character, new_name: str, game_name: str = "") -> Character:
+        if any(ch in new_name for ch in r'\/:*?"<>|'):
+            raise ValueError(r'名称不能包含 \ / : * ? " < > |')
+        new_path = self.character_path(os.path.dirname(character.path), new_name)
+        if is_dir(new_path) and new_path != character.path:
+            raise FileExistsError("该文件夹已存在")
+        os.rename(character.path, new_path)
+        new_icon = character_icon_path(new_name, game_name)
+        if os.path.isfile(character.icon_path):
+            os.rename(character.icon_path, new_icon)
+        return Character(name=new_name, path=new_path, icon_path=new_icon)

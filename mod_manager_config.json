@@ -1,3 +1,70 @@
 {
-  "main_folder": "D:\\Project\\Mod Manager\\test"
+  "main_folder": "D:\\Project\\Mod Manager\\test",
+  "active_game": "绝区零",
+  "games": {
+    "终末地": "D:\\Project\\Mod Manager\\test\\EF",
+    "鸣朝": "D:\\Project\\Mod Manager\\test\\WW",
+    "绝区零": "D:\\Project\\Mod Manager\\test\\ZZ"
+  },
+  "hidden_characters": {
+    "鸣朝": [
+      "Aalto",
+      "Brant",
+      "Calcharo",
+      "Jiyan",
+      "Lingyang",
+      "Mortefi",
+      "Qiuyuan",
+      "Xiangli",
+      "Yuanwu"
+    ]
+  },
+  "repo_folder": "D:\\Project\\Mod Manager\\test\\lib",
+  "game_enabled": {
+    "终末地": false,
+    "崩坏:星穹铁道": false,
+    "原神": false
+  },
+  "character_states": {
+    "鸣朝:Augusta": {
+      "active_name": null,
+      "is_grid": true
+    },
+    "鸣朝:Camellya": {
+      "active_name": "Ciaccona_CHRONOPATTERN_v1_0_蕾丝发光淫纹自改9建切换",
+      "is_grid": false
+    },
+    "鸣朝:Cantarella": {
+      "active_name": null,
+      "is_grid": true
+    },
+    "鸣朝:Carlotta": {
+      "active_name": null,
+      "is_grid": true
+    },
+    "鸣朝:Carlotta2": {
+      "active_name": null,
+      "is_grid": true
+    },
+    "鸣朝:Baizhi": {
+      "active_name": "吟霖v1",
+      "is_grid": false
+    },
+    "鸣朝:Cartethyia": {
+      "active_name": null,
+      "is_grid": true
+    },
+    "鸣朝:Changli": {
+      "active_name": "BBW",
+      "is_grid": false
+    },
+    "鸣朝:Changli2": {
+      "active_name": null,
+      "is_grid": true
+    },
+    "鸣朝:Encore": {
+      "active_name": null,
+      "is_grid": true
+    }
+  }
 }

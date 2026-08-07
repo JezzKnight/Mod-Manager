@@ -7,6 +7,7 @@ from .constants import (
     CONFIG_FILE,
     DISABLED_PREFIX,
     EDITOR_AVATAR_SIZE,
+    GAME_NAMES,
     IMAGE_EXTENSIONS,
     IMAGE_FILTER,
     PREVIEW_NAMES,
@@ -29,5 +30,6 @@ __all__ = [
     "THUMB_SIZE",
     "CHAR_AVATAR_SIZE",
     "EDITOR_AVATAR_SIZE",
+    "GAME_NAMES",
     "ConfigService",
 ]

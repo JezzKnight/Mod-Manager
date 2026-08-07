@@ -17,3 +17,13 @@ class ImportResult:
     total: int
     created: int
     errors: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ShortcutEntry:
+    label: str
+    key: str
+    ini_path: str | None = None
+    section_index: int = -1
+    section_name: str = ""
+    raw_key: str = ""

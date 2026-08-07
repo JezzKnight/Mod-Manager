@@ -7,6 +7,7 @@ from .filesystem import (
     safe_listdir,
     toggle_mod_name,
 )
+from .ini_parser import find_ini_files, parse_shortcuts, update_key_in_ini, _human_to_raw
 from .paths import (
     assets_dir,
     base_dir,
@@ -25,6 +26,10 @@ __all__ = [
     "toggle_mod_name",
     "find_preview_image",
     "parse_character_list",
+    "find_ini_files",
+    "parse_shortcuts",
+    "update_key_in_ini",
+    "_human_to_raw",
     "base_dir",
     "config_path",
     "assets_dir",

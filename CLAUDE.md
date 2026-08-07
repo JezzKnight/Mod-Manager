@@ -2,27 +2,71 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Environment
+
+The project uses a **conda virtual environment** named `Mod_Manager`. Always prefix Python commands with `conda run -n Mod_Manager` or activate the environment first:
+
+```sh
+# Option 1: Run via conda run
+conda run -n Mod_Manager python run.py
+
+# Option 2: Activate then run
+conda activate Mod_Manager
+python run.py
+```
+
 ## Commands
 
 ```sh
 # Run the app (dev)
-python run.py
+conda run -n Mod_Manager python run.py
 
 # Install from source
-pip install -e .
+conda run -n Mod_Manager pip install -e .
 
 # Run all tests
-python -m pytest tests/ -v
+conda run -n Mod_Manager python -m pytest tests/ -v
 
 # Run a single test file
-python -m pytest tests/test_utils.py -v
+conda run -n Mod_Manager python -m pytest tests/test_utils.py -v
 ```
 
 No linter or formatter is configured. Tests use plain `pytest` (no tox/nox).
 
+## Mandatory Change Logging
+
+Whenever modifying code, Claude must:
+
+1.Read:
+   `./version.md`
+
+2. Update:
+   `./version.md`
+
+3. Include:
+    According to the content of `./version.md`, continue to supplement the current changes. It is necessary to clearly record the specific change date, the changed file, the changed content, the change effect and the reason.
+
+4. Never overwrite previous logs.
+
+5. A task is NOT complete until the changelog is updated.
+
+Format:
+
+```md
+## version x.x.x - Modified point one + Modified point two + ......
+
+**date**: Year-Month-Day
+
+### Modified point one
+- xxx
+
+### Modified point two
+- xxx
+```
+
 ## Architecture
 
-This is a **PySide6 desktop app** for managing game character mod folders. It uses a QStackedWidget for page navigation.
+This is a **PySide6 desktop app** using **PySide6-Fluent-Widgets** (qfluentwidgets) for the UI. It uses a `FluentWindow` with `NavigationInterface` sidebar for page navigation.
 
 ### Layer summary
 
@@ -31,8 +75,12 @@ This is a **PySide6 desktop app** for managing game character mod folders. It us
 | `config/` | App-wide constants (`constants.py`) and JSON config persistence (`settings.py`) |
 | `models/` | Immutable `@dataclass(frozen=True)` data objects: `Character`, `ModEntry`, `ImportResult` |
 | `services/` | Business logic — `CharacterService` and `ModService`. Stateless (static methods or pure instance methods). `ModService.toggle_mod()` renames folders on disk (add/remove `"DISABLED "` prefix). |
-| `ui/` | All Qt widgets. `main_window.py` is the **single controller** that owns all state, wires signals, and delegates to services. Pages are builder objects (`HomePage`, `EditorPage`) that construct QWidgets and expose inner widget references as attributes. `ModCard` is the only custom widget. |
+| `ui/` | All Qt widgets built on qfluentwidgets. `main_window.py` is the **single controller** that owns all state, wires signals, and delegates to services. Pages are `QWidget` subclasses. `ModCard` inherits from `CardWidget`. |
 | `utils/` | Pure functions for filesystem and path resolution — no Qt dependency. |
+
+### Fluent Widgets
+
+UI uses `FluentWindow` (sidebar navigation), `SegmentedWidget` (game switching), `SettingCardGroup` (settings), `CardWidget` (mod cards), `FlowLayout` (mod grid), `InfoBar` (notifications), `Dialog` (confirmations). Dark theme applied via `setTheme(Theme.DARK)` in `main.py`.
 
 ### Data flow
 
@@ -43,11 +91,12 @@ This is a **PySide6 desktop app** for managing game character mod folders. It us
 
 ### Key files
 
-- `src/mod_manager/ui/main_window.py` — the controller/orchestrator; all signal connections, state (`main_folder`, `characters`, `selected_character_name`), and page refresh logic
-- `src/mod_manager/ui/pages/` — `HomePage` and `EditorPage` are builder classes, not QWidget subclasses; call `.build()` to get the widget
+- `src/mod_manager/ui/main_window.py` — the controller/orchestrator; `FluentWindow` subclass, all signal connections, state (`active_game`, `characters`, `selected_character_name`), and page refresh logic
+- `src/mod_manager/ui/pages/` — `HomePage`, `EditorPage`, `SettingsPage` are `QWidget` subclasses with UI built in `__init__`
+- `src/mod_manager/ui/widgets/mod_card.py` — `ModCard(CardWidget)` with preview image, enable/disable toggle, and expandable shortcut panel
 - `src/mod_manager/utils/filesystem.py` — `find_preview_image()`, `display_mod_name()`, `toggle_mod_name()`, `parse_character_list()`
 - `src/mod_manager/utils/paths.py` — `base_dir()` resolves relative to the source tree in dev, or `sys.executable` when frozen (PyInstaller)
-- `src/mod_manager/config/settings.py` — `ConfigService` reads/writes the main folder path from a JSON file next to the app
+- `src/mod_manager/config/settings.py` — `ConfigService` reads/writes multi-game folder config from `mod_manager_config.json`
 
 ### Character list
 

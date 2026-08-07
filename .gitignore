@@ -1,0 +1,32 @@
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Project
+mod_manager_config.json
+
+test/
+tests/
+resources/
+assets/
+mod_manager_config.json
+docs/

@@ -33,6 +33,7 @@ class ModService:
                     preview_path=find_preview_image(path),
                 )
             )
+        mods.sort(key=lambda m: m.display_name.lower())
         return mods
 
     def toggle_mod(self, mod: ModEntry) -> ModEntry:
@@ -46,6 +47,24 @@ class ModService:
             disabled=is_mod_disabled(new_name),
             preview_path=find_preview_image(new_path),
         )
+
+    @staticmethod
+    def delete_mod(mod: ModEntry) -> None:
+        """Delete a mod folder from disk."""
+        shutil.rmtree(mod.path)
+
+    def enable_single_mod(self, character: Character, target: ModEntry) -> ModEntry | None:
+        """Enable target mod and disable all others for this character."""
+        all_mods = self.list_mods(character)
+        result = None
+        for m in all_mods:
+            if m.path == target.path and m.disabled:
+                result = self.toggle_mod(m)
+            elif m.path != target.path and not m.disabled:
+                self.toggle_mod(m)
+            elif m.path == target.path and not m.disabled:
+                result = m
+        return result
 
     @staticmethod
     def unique_dest_path(folder: str, filename: str) -> str:
