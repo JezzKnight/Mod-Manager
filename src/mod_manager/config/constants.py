@@ -4,6 +4,7 @@ from PySide6.QtCore import QSize
 
 APP_TITLE = "MOD Manager"
 GAME_NAMES = ("终末地", "鸣朝", "绝区零", "崩坏:星穹铁道", "原神")
+CONFIG_DIR = "config"
 CONFIG_FILE = "mod_manager_config.json"
 DISABLED_PREFIX = "DISABLED "
 

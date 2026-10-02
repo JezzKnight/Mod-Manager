@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
 )
 
 from qfluentwidgets import (
-    CardWidget,
     FluentIcon,
     PrimaryPushButton,
     PushButton,
@@ -31,8 +30,8 @@ class EditorPage(QWidget):
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
 
-        # Toolbar in a card
-        toolbar_card = CardWidget(self)
+        # Toolbar (transparent container for game selector + actions)
+        toolbar_card = QWidget(self)
         toolbar = QHBoxLayout(toolbar_card)
         toolbar.setContentsMargins(6, 6, 6, 6)
         toolbar.setSpacing(6)
@@ -54,20 +53,21 @@ class EditorPage(QWidget):
 
         self.character_table = TableWidget(self)
         self.character_table.setColumnCount(5)
-        self.character_table.setHorizontalHeaderLabels(("Image", "Name", "Mods", "Show", "Edit File"))
+        self.character_table.setHorizontalHeaderLabels(("头像", "角色姓名", "模组数量", "展示", "角色管理"))
         self.character_table.verticalHeader().setVisible(False)
         self.character_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.character_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        # 头像列固定
         self.character_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
         self.character_table.setColumnWidth(0, 100)
-        self.character_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Interactive)
-        self.character_table.setColumnWidth(1, 750)
+        # 角色姓名列自适应剩余宽度：整表随窗口适配，无需横向滚动即可看到操作按钮
+        self.character_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.character_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Interactive)
-        self.character_table.setColumnWidth(2, 100)
+        self.character_table.setColumnWidth(2, 90)
         self.character_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Interactive)
-        self.character_table.setColumnWidth(3, 100)
+        self.character_table.setColumnWidth(3, 90)
         self.character_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Interactive)
-        self.character_table.setColumnWidth(4, 450)
+        self.character_table.setColumnWidth(4, 360)
         self.character_table.horizontalHeader().setFixedHeight(35)
         root.addWidget(self.character_table, 1)
 

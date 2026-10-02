@@ -1,6 +1,6 @@
 [build-system]
 requires = ["setuptools>=68.0"]
-build-backend = "setuptools.backends._legacy:_Backend"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "mod-manager"
@@ -9,12 +9,24 @@ description = "A desktop tool for managing game character mod folders"
 requires-python = ">=3.10"
 dependencies = [
     "PySide6>=6.7.0",
-    "Pillow>=10.0.0",
+    "PySide6-Fluent-Widgets>=1.11.0",
     "py7zr>=1.0",
 ]
 
 [project.scripts]
 mod-manager = "mod_manager.main:main"
 
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pyinstaller>=6.0",
+]
+
 [tool.setuptools]
 package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv]
+package = true

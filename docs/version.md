@@ -862,3 +862,283 @@
 
 - 无头（`QT_QPA_PLATFORM=offscreen`）冒烟：GameSelector 等宽（84px）、5 游戏按钮、active 高亮、页面正常构建、设置页路径卡随开关显隐
 - `pytest tests/` 73 项全部通过；`main_window` 导入正常
+
+
+---
+
+## v2.4.2 — 界面透明化与角色列表表头/宽度调整
+
+**日期**: 2026-08-07
+
+### `src/mod_manager/ui/pages/editor_page.py`
+
+- 角色列表（Characters 页）顶部的工具栏容器由 `CardWidget` 改为透明 `QWidget`，与 MOD 界面一致
+- 表头改为中文：`Image→头像`、`Name→角色姓名`、`Mods→模组数量`、`Show→展示`、`Edit File→角色管理`
+- 列宽适配窗口：角色姓名列改用 `QHeaderView.Stretch` 自适应剩余宽度，其余固定列收窄（头像 100 / 模组数量 90 / 展示 90 / 角色管理 360），整表随窗口伸缩，默认窗口下无需横向滚动即可看到右侧操作按钮
+
+### `src/mod_manager/ui/pages/home_page.py`
+
+- 游戏切换按钮整体下移：工具栏容器顶部内边距 `6 → 12`，使按钮行在「页顶 ↔ 角色切换表」之间更居中（容器为透明 `QWidget`）
+
+
+---
+
+## v2.4.3 — 默认启用浅色主题
+
+**日期**: 2026-08-07
+
+### `src/mod_manager/main.py`
+
+- 移除启动时强制 `setTheme(Theme.DARK)`，改用 qfluentwidgets 默认主题（浅色）
+- 设置页的「深色主题」开关仍可切换，选择会被 qfluentwidgets 持久化记忆，重启后保留
+
+
+---
+
+## v2.4.4 — 新增「MOD 贴图坐标缓冲修复工具」
+
+**日期**: 2026-09-27
+
+### `tools/fix_texcoord_stride.py`（新增文件）
+
+- 新增命令行工具，用于检测并修复绝区零（ZZZ）MOD 中被截断的贴图坐标（texcoord）顶点缓冲，不在应用启动流程中调用，纯离线使用
+- 背景：当前游戏版本头部 texcoord 顶点缓冲为 **20 字节/顶点**，布局为 `[0]` COLOR(R8G8B8A8)、`[4]` TEXCOORD0(R16G16_FLOAT，漫反射 UV)、`[8]` TEXCOORD1(R32G32_FLOAT)、`[16]` TEXCOORD2(R16G16_FLOAT，光照图 UV)
+- 症状成因：该缓冲曾被改写成 **8 字节/顶点**（仅保留尾部 4 字节 = 光照图 UV，前 4 字节填 COLOR 残值），着色器仍按偏移 4 读取 TEXCOORD0，于是用光照图坐标去采样漫反射贴图，表现为「模型头发/皮肤贴着别的贴图」。贴图 hash 全部正确、修复工具无效、只有部分部件异常，都是这个原因
+- `scan` 子命令：按三重判据定位损伤——①资源被 `vb1 =` 引用（`vb1` 引用按 MOD 目录跨 ini 汇总，因为 XXMI 会把一个 MOD 拆成多个 ini，资源定义与绑定常分处不同文件）②声明步长为 8 ③顶点数与同 MOD 的 40 字节位置缓冲一致；输出推断顶点数、期望字节数、尾部 UV 有效率等证据
+- `fix` 子命令：用同顶点数、步长 20 的完好缓冲（donor，可为其他 MOD 的 `.buf`，或 3DMigoto FrameAnalysis 的 `vb1=<hash>` 转储 `.buf`）重建；写入前逐顶点校验 donor 的光照图通道与损坏文件残留的尾部通道是否一致（阈值 99%），以确认是同一网格、避免写坏数据；默认只演练，`--apply` 才写入
+- 写入安全性：自动生成 `<文件名>.stride8_broken` 与 `<ini>.before_uvfix` 备份；同时把 ini 中对应资源的 `stride = 8` 改写为 `stride = 20`；重建时只从 donor 取 COLOR/TEXCOORD0/TEXCOORD1，光照图槽位仍取损坏文件自身的原始字节，保留该 MOD 自带的光照图 UV
+- 验证结果：以完好缓冲作 donor 重建得到的文件与权威文件**逐字节一致**；对 `E:\XXMI Launcher\ZZMI\Mods\ModList` 全库扫描命中 6 处（全部位于 `格莉丝` 目录，其他角色 MOD 无误伤），初版基于「前 4 字节是否为 0」的判据曾产生 281 处假阳性（把 `vb2` 的 Blend 缓冲误判），已改为上述语义判据
+
+
+---
+
+## v2.4.5 — 仓库整理：临时文件清理 + 应用图标替换 + 文档归位
+
+**日期**: 2026-10-02
+
+**背景**: 多轮开发在根目录留下了临时调试脚本与 PyInstaller 构建产物（`build/` 与 `dist/` 合计约 176 MB），`assets/` 下旧图标与尚未启用的新图标并存，项目缺少根目录 `README.md`；同时 `docs/` 被 `.gitignore` 忽略，经实测 git 索引确认架构文档**实际从未入库**。本次统一整理，未改动任何 `src/` 业务代码。
+
+### 删除文件（临时文件与构建产物）
+
+| 文件 | 说明 |
+|---|---|
+| `_tmp_check.py` | 探查 qfluentwidgets `SwitchButton` 属性的临时调试脚本，与更早已删除的 `_smoke.py` / `_geo.py` / `_geo2.py` 同类残留 |
+| `.pytest_cache/` | pytest 运行缓存（5 个文件），未入库，下次运行测试自动重建 |
+| `__pycache__/` × 7 目录 | 共 29 个 `.pyc`；其中 `ui/__pycache__/styles.cpython-313.pyc`、`ui/widgets/__pycache__/flow_layout.cpython-313.pyc`、`ui/widgets/__pycache__/game_card.cpython-313.pyc` 是 v2.0.0 已删除源文件的**过期字节码** |
+| `build/` | PyInstaller 构建中间产物，16 个文件约 23.8 MB，可由 `MOD Manager.spec` 重新生成 |
+| `dist/` | PyInstaller 打包产物，365 个文件约 152 MB，可重新生成 |
+| `docs/chara_list.json` | 与根目录 `chara_list.json` 逐字节相同的冗余副本 |
+| `docs/WW_Characters.json` | 鸣朝角色名单数据（属数据而非文档），且未入库 |
+
+### 新增 `README.md`（项目根目录）
+
+- 补齐此前完全缺失的仓库首页：功能概览、conda 环境要求、从源码运行、运行测试、PyInstaller 打包、目录结构树、分层架构表
+- 结尾链接 `docs/framework.md`（详细架构）、`version.md`（逐版本改动）、`CLAUDE.md`（协作约定）
+- 归类原则落地：`README.md` 留在项目根目录，其余项目文档统一存放于 `docs/`
+
+### 应用图标替换
+
+- 新增 `assets/icon.png` — 由 `assets/Gemini_Generated_Image_jq615jjq615jjq61.png`（1024×1024）改名而来，图片内容不变，仅清理自动生成的杂乱文件名；该路径原本即为入库路径，替换后继续入库
+- `assets/favicon.ico` — 用新图标重新生成多尺寸 ICO（16/24/32/48/64/128/256 共 7 档，122,955 字节，原文件约 4 KB 单尺寸）
+- 生效范围：`ui/main_window.py:138` 的 `self.setWindowIcon(QIcon(window_icon_path()))` 与 `MOD Manager.spec:35` 的 `icon='assets/favicon.ico'` 均指向该文件，因此**开发运行的窗口图标与 PyInstaller 打包产物的可执行文件图标同时更新**，无需改动任何代码
+- 回收站：旧 `assets/favicon.ico` 与旧 `assets/icon.png`（510×529 旧星形图）已移入回收站，可从回收站还原；注意 `assets/icon.png` 是已入库路径，下次提交将体现为内容替换而非删除
+
+### `.gitignore`
+
+- 移除 `docs/` 忽略规则，使 `docs/framework.md` 能随代码入库（实测原索引中不含任何 `docs/` 条目）
+- 新增一行注释，说明 `test/` / `tests/` / `resources/` / `assets/` 为本地上传素材而屏蔽，`docs/` 属项目文档不可加入
+- `test/`（含 NSFW 模组素材）、`tests/`、`resources/`、`assets/` 的忽略状态保持不变
+
+### 说明与后续
+
+- 本次仅涉及文件增删与 `.gitignore`，`src/` 下代码零改动，`pytest tests/` 结果不受影响
+- 待改进项：`pyproject.toml` 仍缺 `[tool.pytest.ini_options]`，各测试模块各自依赖 `sys.path.insert(0, "src")` 定位源码包（详见 `docs/framework.md` 的「可改进点」）
+
+
+---
+
+## v2.4.6 — CLAUDE.md 中文化 + 文档统一归入 docs/ + 文档与实际代码对齐
+
+**日期**: 2026-10-02
+
+**背景**: 三项要求：(1) 协作文档 `CLAUDE.md` 原为全英文，需改为中文；(2) 除 `README.md` 与 `CLAUDE.md` 外，其余文档统一归入 `docs/`；(3) 核查 `CLAUDE.md` 的技术描述是否仍与代码一致。核查后发现其多处内容停留在 v2.0.0 之前，若只做翻译会把过时信息一并中文化，故同时修正。
+
+### 文档归类
+
+- `version.md` → `docs/version.md`：使用 `git mv` 移动以保留 Git 历史，`git status` 显示为 `RM version.md -> docs/version.md`
+- 归类结果：根目录仅保留 `README.md` 与 `CLAUDE.md` 两份文档，项目文档全部位于 `docs/`（`framework.md` 架构分析、`version.md` 版本记录）
+- 同步更新所有指向 `version.md` 的路径引用：`CLAUDE.md` 的 `./version.md` → `./docs/version.md`（3 处）、`README.md` 的链接与目录树、`docs/framework.md` 的目录树
+
+### `CLAUDE.md` 全文中文化
+
+- 原文所有英文段落、表格、标题与说明全部改写为中文，章节结构（环境 / 常用命令 / 强制改动记录 / 架构）保持不变
+- 「常用命令」新增 PyInstaller 打包命令：`conda run -n Mod_Manager pyinstaller "MOD Manager.spec" --noconfirm`
+- 新增「文档归类」小节，明确 `README.md`、`CLAUDE.md` 留在根目录、其余文档归 `docs/`
+- 「强制改动记录」章节的目标路径由 `./version.md` 改为 `./docs/version.md`，模板格式与 `version.md` 实际使用的风格对齐（`## vX.Y.Z — 标题` + `**日期**`）
+
+### 修正 `CLAUDE.md` 中已过时的技术描述
+
+| 位置 | 原文（过时） | 修正后 | 依据 |
+|---|---|---|---|
+| 分层概览 | `models/` 仅列 `Character`、`ModEntry`、`ImportResult` | 补 `ShortcutEntry` | `models/__init__.py` 的 `__all__` |
+| Fluent 控件 | 游戏切换用 `SegmentedWidget` | 改用 `GameSelector`（等宽胶囊条） | v2.4.1 新增 `ui/widgets/game_selector.py`；`home_page.py:45`、`editor_page.py:41` 均引用 |
+| Fluent 控件 | 「Dark theme applied via `setTheme(Theme.DARK)` in `main.py`」 | 默认浅色主题，由设置页开关调用 `setTheme(Theme.DARK/LIGHT)` | v2.4.3 已移除 `main.py` 的强制设置；现仅 `settings_page.py:123` 调用 |
+| 数据流 / 关键文件 | 预览图「falling back to any image file」 | 只识别 `preview.png`，MOD 文件夹内找不到时回退到父目录 | v2.2.0 取消任意图片回退、v2.2.1 新增父目录回退；实现见 `utils/filesystem.py:39-44` |
+| 数据流 | 角色图标位于 `resources/icons/<name>.png` | `resources/icons/<游戏子目录>/<名称>.png` | v2.1.0 引入 `GAME_ICON_DIRS` 按游戏分子目录 |
+| 关键文件 | 页面仅列 `HomePage`、`EditorPage`、`SettingsPage` | 补 `RepositoryPage` | v2.1.0 新增；`main_window.py:120,134` 实例化并注册导航 |
+| 关键文件 | `ModCard(CardWidget)` 作为 MOD 卡片 | `ModViewer` 才是展示核心；`ModCard` 自 v2.1.0 起已是无人引用的遗留组件 | 全项目检索 `ModCard` 仅命中其自身定义（`mod_card.py:24`）与历史记录 |
+| 关键文件 | 未提及 `utils/archives.py` | 补充解压引擎说明 | v2.4.0 新增 |
+| 数据流 | 「User selects a main folder」单目录模型 | 改为「在设置页为每款游戏指定主文件夹」 | v1.6.0 起为多游戏独立路径 |
+
+### 更新 `README.md` 与 `docs/framework.md` 的目录树
+
+- 两份文档的目录结构树同步为当前真实结构：新增 `README.md`、`CLAUDE.md`、`MOD Manager.spec`、`docs/`（含 `framework.md`、`version.md`）、`tools/` 节点
+- `docs/framework.md` 补充此前缺失的条目：`ui/widgets/game_selector.py`、`ui/widgets/mod_card.py`（标注为遗留）、`utils/archives.py`、`tests/test_archives.py`
+- `docs/framework.md` 中 `main.py` 的注释由「QApplication + setTheme(Theme.DARK) 启动入口」修正为「QApplication 启动入口（默认浅色主题）」；`workers.py` 说明补上 `ModImportWorker`
+- `README.md` 的「相关文档」链接由 `version.md` 更新为 `docs/version.md`
+
+### 说明
+
+- 本次为纯文档变更，`src/` 下代码零改动
+- 已核实但仍留在根目录的非文档文件及其理由：`chara_list.json`（批量导入用的数据文件，实际由文件对话框选取）、`mod_manager_config.json`（`paths.config_path()` 固定指向项目根，移动会导致配置读写失效）、`MOD Manager.spec`（PyInstaller 配置，其中的相对路径按 spec 所在目录解析，移动会导致打包找不到 `assets/`、`resources/`）
+- 遗留问题：`mod_manager_config.json` 虽已写入 `.gitignore`，但历史上已被提交且当前仍在 Git 索引中（`git ls-files` 可查到），其中含本机绝对路径。如需彻底移出版本库，应执行 `git rm --cached mod_manager_config.json`
+
+
+---
+
+## v2.4.7 — 配置文件迁入 config/ 并改为运行时自动创建 + 移除 chara_list.json
+
+**日期**: 2026-10-02
+
+**背景**: 两项要求：(1) `chara_list.json` 可以删除；(2) `mod_manager_config.json` 属应用运行时自动生成的用户状态，不该散落在项目根目录，应改为在 `config/` 子目录下创建，且该目录不存在时自动创建。
+
+上一版 v2.4.6 曾把「`paths.config_path()` 固定指向项目根，移动会导致配置读写失效」列为保留在根目录的理由 —— 该理由基于当时的实现，本次通过改造代码推翻了它。同时发现配置路径在**两处各自拼接**（`paths.config_path()` 与 `ConfigService._config_path()`），改动其一不会影响另一处，本次一并收敛为单一来源。
+
+### 新增配置目录常量与路径函数
+
+- `src/mod_manager/config/constants.py` — 新增 `CONFIG_DIR = "config"`（置于 `CONFIG_FILE` 之前）
+- `src/mod_manager/config/__init__.py` — 导出 `CONFIG_DIR`（import 列表与 `__all__` 各补一项）
+- `src/mod_manager/utils/paths.py`
+  - 新增 `config_dir()` → `base_dir()/config`
+  - `config_path()` 改为返回 `config_dir()/mod_manager_config.json`，并在返回前执行 `os.makedirs(config_dir(), exist_ok=True)` —— **目录缺失时自动创建**，这正是应用首次运行时的情况
+  - `ensure_app_directories()` 增加 `config/` 目录的创建，与 `assets/`、`resources/icons/` 保持一致
+- `src/mod_manager/utils/__init__.py` — 导出 `config_dir`
+
+### 消除配置路径的重复实现
+
+- `src/mod_manager/config/settings.py` — `ConfigService._config_path()` 由 `os.path.join(base_dir(), CONFIG_FILE)` 改为直接调用 `paths.config_path()`；import 从 `base_dir` 改为 `config_path`，并移除不再使用的 `CONFIG_FILE`
+- 效果：配置路径此前由两处独立拼接，现在只有 `paths.config_path()` 一个来源，新增的 `config/` 目录规则对读写两侧同时生效
+
+### 文件迁移与删除
+
+- `mod_manager_config.json`（项目根）→ `config/mod_manager_config.json`：已迁移，原有配置完整保留（3 个游戏路径、仓库目录、`active_game`、9 个鸣朝隐藏角色、角色浏览状态全部验证可正常读出）
+- 执行 `git rm --cached mod_manager_config.json` 将该文件移出 Git 索引 —— 它此前虽写入 `.gitignore` 却早已被跟踪，导致本机绝对路径进入了公开仓库
+- `chara_list.json`：已放入回收站（可从回收站还原）
+- `MOD Manager.spec` — `datas` 由 `[('assets', 'assets'), ('resources', 'resources'), ('chara_list.json', '.'), ('mod_manager_config.json', '.')]` 收敛为 `[('assets', 'assets'), ('resources', 'resources')]`：前两者一个已删除、一个属用户本地状态不该随发行版分发，若不同步移除会导致打包失败
+
+### 验证
+
+- 调用 `config_path()` → 返回 `D:\Project\Mod Manager\config\mod_manager_config.json`，文件存在
+- `ConfigService` 读取迁移后的配置：`games` / `active_game` / `repo_folder` / `hidden_characters` 全部正确，确认迁移零丢失
+- 模拟首次运行（临时移走整个 `config/` 目录后调用 `config_path()`）：目录被自动重建，随后还原成功
+- `git check-ignore -v config/mod_manager_config.json` → 命中 `.gitignore:32`，确认迁移后仍被忽略（该规则不带斜杠，可匹配任意层级）
+- `conda run -n Mod_Manager python -m pytest tests/ -q` → **73 passed**
+- 全项目检索确认已无 `chara_list` 残留引用（`docs/version.md` 中的历史记录除外）；`tests/` 原本就不涉及配置路径，故不受本次改造影响
+
+### 文档同步
+
+- `CLAUDE.md`：「角色清单」小节改写为「角色批量导入」（不再有随包示例文件）；「`mod_manager_config.json`」小节改写为「配置文件 `config/mod_manager_config.json`」，说明 `CONFIG_DIR`/`CONFIG_FILE`、运行时自动创建、`.gitignore` 仍生效；数据流与关键文件中的路径同步更新
+- `README.md`：目录树移除 `chara_list.json`、新增 `config/` 节点；打包说明与配置说明同步更新
+- `docs/framework.md`：目录树同步
+
+
+---
+
+## v2.5.0 — 依赖声明修复 + 完整迁移到 uv
+
+**日期**: 2026-10-02
+
+**背景**: 在评估「是否该改用 uv」时发现依赖声明本身是坏的：`pyproject.toml` 声明的构建后端不存在、漏声明 `PySide6-Fluent-Widgets`、多声明了从未被使用的 `Pillow`，且与 `requirements.txt` 早已不一致。因此先修复声明，再整体迁移到 uv（含 `uv.lock` 锁定与 `.venv` 环境），并把全部文档中的 conda 命令替换为 uv 命令。
+
+### 修复 `pyproject.toml`（迁移前的必要修复）
+
+| 问题 | 原内容 | 修正后 | 影响 |
+|---|---|---|---|
+| 构建后端不存在 | `build-backend = "setuptools.backends._legacy:_Backend"` | `setuptools.build_meta` | 原值实测报 `ModuleNotFoundError: No module named 'setuptools.backends'`，导致文档化的 `pip install -e .` 必然失败 |
+| 漏声明运行时依赖 | `dependencies` 只有 PySide6 / Pillow / py7zr | 补 `PySide6-Fluent-Widgets>=1.11.0` | 代码中 8 个文件 `from qfluentwidgets import ...`，按原声明装出的环境无法启动 |
+| 多余依赖 | `Pillow>=10.0.0` | 移除 | 全项目检索 `PIL` / `Pillow` 仅命中声明处，`src/` 与 `tests/` 从未 import；图片处理全部经由 Qt（`QPixmap` / `QIcon`） |
+| 开发依赖无处声明 | 无 | 新增 `[dependency-groups].dev = ["pytest>=8.0", "pyinstaller>=6.0"]` | 采用 PEP 735 依赖组；二者此前均未在任何地方声明 |
+| 包发现未显式声明 | 仅有 `package-dir = {"" = "src"}` | 补 `[tool.setuptools.packages.find] where = ["src"]` | 确保 `mod_manager` 包被正确发现与安装 |
+
+### 迁移到 uv
+
+- **新增 `uv.lock`**（约 616 KB，202 个包）—— 锁定全部依赖的精确版本，取代原先「只声明下限、无法复现」的状态；此文件**需要入库**
+- **新增 `.python-version`**（`3.13`）—— 固定开发用 Python 版本，与 `requires-python = ">=3.10"` 的兼容性声明互补
+- **新增 `[tool.uv] package = true`** —— 声明本项目自身也是要安装的包，因此 `uv sync` 会以可编辑模式把它装入 `.venv`
+- **删除 `requirements.txt`** —— 它是「依赖声明分散且相互矛盾」的根源之一；现由 `pyproject.toml`（唯一声明来源）+ `uv.lock`（精确锁定）取代，需要传统格式时可用 `uv export --format requirements-txt` 导出
+- **新增 `.venv/`**（该目录已由 `.gitignore` 第 17 行忽略）
+- 环境实测版本：Python 3.13.11、PySide6 6.11.2、PySide6-Fluent-Widgets 1.11.3、py7zr 1.1.3、pytest 9.1.1、pyinstaller 6.22.3；**未安装 Pillow**，确认多余依赖已移除
+- 工具安装方式：uv 0.12.22 通过 `pip install uv` 装入 conda base（`D:\MiniConda\Scripts\uv.exe`，该目录已在 PATH 中）；uv 会自动继承 pip 的清华镜像配置（`%APPDATA%\pip\pip.ini`）
+
+### 文档命令替换
+
+- `CLAUDE.md`：「环境」与「常用命令」两节整体重写为 uv 工作流（`uv sync` / `uv run ...`），并说明依赖声明的唯一来源。对应关系：`conda run -n Mod_Manager python X` → `uv run python X`
+- `README.md`：「环境要求」重写，「从源码运行」「运行测试」「打包」全部改为 uv，新增「安装依赖」「依赖管理」两节；目录树以 `uv.lock` + `.python-version` 取代 `requirements.txt`
+- `docs/framework.md`：「技术栈」表移除 Pillow 行、新增 py7zr 与 uv 行，并标注不依赖 Pillow 的原因；「开发环境」一节改为 uv；目录树同步
+- `.vscode/settings.json`：默认环境管理器由 conda 改为 venv，并显式指向 `${workspaceFolder}\.venv\Scripts\python.exe`（该文件在 `.gitignore` 中，仅影响本地 IDE）
+
+### 验证
+
+- `uv lock` → Resolved 202 packages（2.30 s）；解释器选用 `D:\MiniConda\python.exe`（CPython 3.13.11）
+- `uv sync` → 成功创建 `.venv`，`mod-manager==1.0.0` 以可编辑模式安装（证明修复后的构建后端生效），并生成 `mod-manager.exe` 入口脚本
+- `uv run pytest tests/ -q` → **73 passed in 1.48s**
+- `uv run python` 冒烟：PySide6 6.11.2 / qfluentwidgets 1.11.3 导入正常，`ModManagerWindow` 导入成功，`config_path()` 仍指向 `config/mod_manager_config.json` 且读到 3 个游戏配置
+- 全项目检索确认：`src/`、`tests/` 无 `PIL` / `Pillow` 引用；除历史记录外无遗留的 conda 命令
+
+### 遗留说明
+
+- conda 环境 `Mod_Manager` **未删除**（属用户环境，删除不可逆）；迁移后已不需要，可自行执行 `conda env remove -n Mod_Manager`
+- 本文件 v2.4.7 及更早条目中的 conda 命令属历史记录，按规范不回溯修改
+
+
+---
+
+## v2.5.1 — 修复换行符警告 + 修正 assets/ 的忽略配置
+
+**日期**: 2026-10-02
+
+**背景**: 提交时 git 输出大量 `LF will be replaced by CRLF the next time Git touches it` 警告，同时 `git add assets` 被 `.gitignore` 拒绝并提示 `The following paths are ignored`。经排查这是两个互不相关的问题。
+
+### 问题一：换行符警告
+
+**根因**：本机 **system 级**设置了 `core.autocrlf=true`（Git for Windows 的默认安装选项），而本仓库索引与工作区实际都是 LF。`autocrlf=true` 要求工作区为 CRLF，git 因此在每次触碰文件时提示"下次会把它换成 CRLF"。
+
+三级配置查询结果：
+
+| 层级 | `core.autocrlf` |
+|---|---|
+| local | 未设置 |
+| global | 未设置 |
+| **system** | **true** |
+
+`git ls-files --eol` 当时显示索引全部为 `i/lf`，工作区多数为 `w/lf`，仅 `.idea/*` 与 `docs/version.md` 为 `w/crlf`；仓库内**没有** `.gitattributes`。
+
+**修复**：新增 `.gitattributes`，以项目级声明统一换行符。仓库内的 `.gitattributes` 优先级高于 `core.autocrlf`，因此**无需修改任何全局或系统级 git 配置**。
+
+- `* text=auto eol=lf` —— 文本文件在仓库与工作区统一为 LF
+- `*.bat` / `*.cmd` 保持 `eol=crlf`（Windows 批处理需 CRLF 才能可靠执行）
+- 显式声明 png / jpg / jpeg / ico / gif / bmp / webp / dds / buf / zip / 7z / rar / exe / dll / pyd 为 `binary`，避免被误判为文本而转换
+
+**效果**：`git ls-files --eol` 确认所有文本文件已带上 `attr/text=auto eol=lf`、二进制为 `attr/-text`；`git status` **未**因此产生任何新的"已修改"条目（索引本就是 LF，无需 `git add --renormalize`）。
+
+### 问题二：`assets/` 被忽略
+
+**根因**：`.gitignore` 中同时存在忽略规则 `assets/` 与**已跟踪**的 `assets/favicon.ico`、`assets/icon.png`。忽略规则对已跟踪文件无效，所以这两者照常跟踪、其修改也照常被 `git add` 收录；但该规则会让 `assets/` 下**未来新增**的文件被静默忽略，且显式执行 `git add assets` 会直接报错 —— 属"半吊子"状态，最容易在添加新图标时出错。
+
+**修复**：从 `.gitignore` 移除 `assets/` 行。理由：该目录现仅包含应用图标（窗口与打包图标 `favicon.ico`、母版 `icon.png`），二者都属仓库内容。同时更新该处注释，明确 `docs/` 与 `assets/` 均为仓库内容。`test/`、`tests/`、`resources/` 的忽略状态保持不变。
+
+### 补充说明
+
+- 两个问题**均非本次会话引入**：在 v2.5.0 之前执行 `git diff --stat` 时，未经我修改的 `src/mod_manager/main.py`、`editor_page.py`、`home_page.py` 已同样报出换行符警告
+- 未修改任何全局或系统级 git 配置，也未执行 `git add --renormalize`
+- 修复后工作区仍有 7 个文件为 CRLF（`.idea/` 下 5 个、`docs/version.md`、`src/mod_manager/ui/widgets/mod_viewer.py`）。它们在索引中仍是 LF，git 比较时会先清理行尾，因此**不会**被标记为已修改；下次检出时会随 `.gitattributes` 规范化为 LF，内容不受影响

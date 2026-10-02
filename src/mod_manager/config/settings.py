@@ -3,14 +3,14 @@ from __future__ import annotations
 import json
 import os
 
-from .constants import CONFIG_FILE, GAME_NAMES
-from ..utils.paths import base_dir
+from .constants import GAME_NAMES
+from ..utils.paths import config_path
 
 
 class ConfigService:
     @staticmethod
     def _config_path() -> str:
-        return os.path.join(base_dir(), CONFIG_FILE)
+        return config_path()
 
     def _load(self) -> dict:
         path = self._config_path()

@@ -24,10 +24,9 @@ Thumbs.db
 # Project
 mod_manager_config.json
 
+# 本地资料与测试素材，不入库；docs/ 与 assets/ 属于仓库内容，请勿加入此列表
 test/
 tests/
 resources/
-assets/
 mod_manager_config.json
-docs/
 CLAUDE.md 

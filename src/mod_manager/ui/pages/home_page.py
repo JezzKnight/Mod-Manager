@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
 )
 
 from qfluentwidgets import (
-    CardWidget,
     FluentIcon,
     ScrollArea,
     SwitchButton,
@@ -32,11 +31,12 @@ class HomePage(QWidget):
         root.setContentsMargins(8, 0, 8, 0)
         root.setSpacing(4)
 
-        # Character group card
-        # --- Toolbar ---
-        self.home_toolbar = CardWidget(self)
+        # --- Toolbar (transparent container for game selector + pin switch) ---
+        # 顶部内边距(第 2 个 12)是控制游戏切换按钮上下位置的直接参数：
+        # 增大它 → 按钮整体往下移；同时容器变高、角色切换表也随之下移同样的量。
+        self.home_toolbar = QWidget(self)
         toolbar_layout = QHBoxLayout(self.home_toolbar)
-        toolbar_layout.setContentsMargins(6, 6, 6, 6)
+        toolbar_layout.setContentsMargins(6, 12, 6, 6)
         toolbar_layout.setSpacing(6)
         root.addWidget(self.home_toolbar, 0)
 

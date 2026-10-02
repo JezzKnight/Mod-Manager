@@ -5,7 +5,7 @@ a = Analysis(
     ['run.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets', 'assets'), ('resources', 'resources'), ('chara_list.json', '.'), ('mod_manager_config.json', '.')],
+    datas=[('assets', 'assets'), ('resources', 'resources')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

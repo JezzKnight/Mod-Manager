@@ -4,6 +4,7 @@ from .constants import (
     ASSETS_DIR,
     CHAR_AVATAR_SIZE,
     CHAR_ICON_REL,
+    CONFIG_DIR,
     CONFIG_FILE,
     DISABLED_PREFIX,
     EDITOR_AVATAR_SIZE,
@@ -18,6 +19,7 @@ from .settings import ConfigService
 
 __all__ = [
     "APP_TITLE",
+    "CONFIG_DIR",
     "CONFIG_FILE",
     "DISABLED_PREFIX",
     "CHAR_ICON_REL",

@@ -1,0 +1,29 @@
+# 统一换行符：仓库与工作区一律使用 LF。
+#
+# 本机 system 级设置了 core.autocrlf=true（Git for Windows 的默认安装选项），
+# 它要求工作区为 CRLF，而本仓库索引与工作区实际都是 LF，于是每次 git 操作都会
+# 收到 "LF will be replaced by CRLF the next time Git touches it" 警告。
+# 仓库内的 .gitattributes 优先级高于 core.autocrlf，因此在这里声明即可，
+# 无需修改任何全局或系统级 git 配置。
+* text=auto eol=lf
+
+# Windows 批处理脚本必须保持 CRLF 才能可靠执行
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 显式声明二进制类型，避免被误判为文本而做换行符转换
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ico  binary
+*.gif  binary
+*.bmp  binary
+*.webp binary
+*.dds  binary
+*.buf  binary
+*.zip  binary
+*.7z   binary
+*.rar  binary
+*.exe  binary
+*.dll  binary
+*.pyd  binary
