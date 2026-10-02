@@ -117,6 +117,7 @@ uv lock --upgrade && uv sync
 - `src/mod_manager/utils/archives.py` —— `extract_archive()`，zip / 7z / rar 的纯解压引擎（不依赖 Qt）
 - `src/mod_manager/utils/paths.py` —— `base_dir()` 在开发模式下相对源码树解析，打包（PyInstaller）后改用 `sys.executable` 所在目录；`config_path()` 指向 `config/mod_manager_config.json`，并在该目录缺失时自动创建
 - `src/mod_manager/config/settings.py` —— `ConfigService` 读写 `config/mod_manager_config.json` 中的多游戏路径等配置
+- `tools/make_icon.py` —— 由 `assets/icon.png`（母版）生成多尺寸 `assets/favicon.ico`，是更换应用图标的唯一入口；依赖 Pillow，故 Pillow 位于 `[dependency-groups].dev` 而非运行期依赖
 
 ### 角色批量导入
 

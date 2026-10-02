@@ -48,7 +48,8 @@ uv run python run.py       # uv run 会自动使用项目根目录下的 .venv/
 │   ├── MC/                        # 鸣朝角色图标
 │   └── ZZZ/                       # 绝区零角色图标
 ├── tools/                          # 离线辅助脚本
-│   └── fix_texcoord_stride.py      # 绝区零贴图坐标缓冲修复工具
+│   ├── fix_texcoord_stride.py      # 绝区零贴图坐标缓冲修复工具
+│   └── make_icon.py                # 由 assets/icon.png 生成多尺寸 favicon.ico
 ├── src/mod_manager/                # 主包（遵循 src-layout）
 │   ├── __init__.py
 │   ├── __main__.py                 # `python -m mod_manager` 入口

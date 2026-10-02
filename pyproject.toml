@@ -20,6 +20,7 @@ mod-manager = "mod_manager.main:main"
 dev = [
     "pytest>=8.0",
     "pyinstaller>=6.0",
+    "pillow>=12.3.0",
 ]
 
 [tool.setuptools]

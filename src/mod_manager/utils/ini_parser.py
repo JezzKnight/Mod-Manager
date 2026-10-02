@@ -137,8 +137,12 @@ def _humanize_key(raw: str) -> str:
 
     parts = raw.split()
     modifiers: list[str] = []
-    key = ""
+    keys: list[str] = []
 
+    # 3DMigoto treats space-separated key names as ONE combination ("Shift Q"),
+    # so every non-modifier token belongs to the key -- not just the first one.
+    # "shift no_ctrl r 1" is Shift+R+1; keeping only "r" collapsed nine distinct
+    # hotkeys into the same display value.
     for part in parts:
         part_lower = part.lower()
         if part_lower in _MODIFIER_MAP:
@@ -146,18 +150,16 @@ def _humanize_key(raw: str) -> str:
             if label:
                 modifiers.append(label)
         elif part_lower in _KEY_MAP:
-            if not key:
-                key = _KEY_MAP[part_lower]
+            keys.append(_KEY_MAP[part_lower])
         elif part_lower.startswith("vk_"):
-            if not key:
-                key = _vk_to_human(part_lower)
-        elif not key:
-            key = part.upper() if len(part) > 1 else part
+            keys.append(_vk_to_human(part_lower))
+        else:
+            keys.append(part.upper() if len(part) > 1 else part)
 
-    if not key and not modifiers:
+    if not keys and not modifiers:
         return raw
 
-    return "+".join(modifiers + ([key] if key else []))
+    return "+".join(modifiers + keys)
 
 
 def _var_name(raw: str) -> str | None:
@@ -271,9 +273,16 @@ def parse_shortcuts(mod_folder: str) -> list[ShortcutEntry]:
         except OSError:
             continue
 
-        for index, raw_keys, var, condition, section_name in _parse_key_swaps(lines):
-            if condition and re.search(r"\$active\d*\s*==\s*0", condition):
-                continue
+        for index, raw_keys, var, _condition, section_name in _parse_key_swaps(lines):
+            # `condition = ...` is deliberately NOT used to drop entries: `$active`
+            # is a mod-author variable with no fixed meaning. Most mods reset it
+            # every frame in [Present] and gate their hotkeys on `$active == 1`
+            # ("only while the character is on screen"), but others gate on
+            # `$active == 0` -- with the same `post $active = 0` reset and nothing
+            # ever setting it to 1, that condition is simply always true. Both are
+            # real, pressable bindings. An earlier version dropped `$active == 0`
+            # entries, which silently discarded every shortcut of mods written
+            # that way (e.g. test/ZZ/待适配MOD).
             label = _shortcut_label(index, section_name, var)
             for raw_key in raw_keys:
                 # Mouse-button bindings (hold/click/drag helpers) are not keyboard shortcuts.
@@ -303,19 +312,21 @@ def _human_to_raw(human: str) -> str:
     parts = human.split("+")
     modifiers = {"ctrl", "shift", "alt"}
     present = set()
-    key_part = ""
+    key_parts: list[str] = []
     for p in parts:
         p_lower = p.lower()
         if p_lower in modifiers:
             present.add(p_lower)
         else:
-            key_part = p
+            key_parts.append(p)
 
     raw_parts = []
     for mod in ("ctrl", "shift", "alt"):
         raw_parts.append(mod if mod in present else f"no_{mod}")
 
-    if key_part:
+    # Mirror _humanize_key: a combination keeps every key, so editing a
+    # "Shift+r+1" binding writes all three tokens back instead of dropping two.
+    for key_part in key_parts:
         kl = key_part.strip().lower()
         if kl in _HUMAN_TO_RAW:
             raw_parts.append(_HUMAN_TO_RAW[kl])

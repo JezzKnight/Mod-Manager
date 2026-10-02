@@ -1142,3 +1142,122 @@
 - 两个问题**均非本次会话引入**：在 v2.5.0 之前执行 `git diff --stat` 时，未经我修改的 `src/mod_manager/main.py`、`editor_page.py`、`home_page.py` 已同样报出换行符警告
 - 未修改任何全局或系统级 git 配置，也未执行 `git add --renormalize`
 - 修复后工作区仍有 7 个文件为 CRLF（`.idea/` 下 5 个、`docs/version.md`、`src/mod_manager/ui/widgets/mod_viewer.py`）。它们在索引中仍是 LF，git 比较时会先清理行尾，因此**不会**被标记为已修改；下次检出时会随 `.gitattributes` 规范化为 LF，内容不受影响
+
+
+---
+
+## v2.5.2 — 应用图标更换为「蓝晶星环宝石徽章」+ 图标生成流程固化
+
+**日期**: 2026-10-02
+
+**背景**: 用户提供新图 `assets/蓝晶星环宝石徽章.png` 要求替换应用图标。此前两次换图标都由临时脚本处理，本次顺带把该流程固化为可复现的一步。
+
+### 应用图标替换
+
+- `assets/蓝晶星环宝石徽章.png`（1254×1254，RGBA，带透明通道）→ 重命名为 `assets/icon.png` 作为新母版；旧 `icon.png`（上次的 Gemini 生成图，1024×1024）移入回收站
+- `assets/favicon.ico` 用新图重新生成：7 档尺寸（16/24/32/48/64/128/256），149,177 字节；旧文件移入回收站
+- 与上一版的关键差异：**新图没有白色圆角底板，背景是透明的**。256px 下实测 53.9% 像素完全透明、43.3% 完全不透明，因此图标在浅色与深色任务栏上都不再是白底方块
+- 生效范围不变：`ui/main_window.py:138` 的 `setWindowIcon(QIcon(window_icon_path()))` 与 `MOD Manager.spec` 的 `icon='assets/favicon.ico'` 共用同一文件，开发运行与打包产物同时更新
+
+### 新增 `tools/make_icon.py`（图标生成流程固化）
+
+- 由 `assets/icon.png`（母版）生成多尺寸 `assets/favicon.ico`，用法：`uv run python tools/make_icon.py`
+- 生成 7 档尺寸并**校验结果**（缺少任一尺寸即返回非零退出码）；源图非正方形时给出警告；保留源图的透明通道
+- 从此更换图标只需两步：覆盖 `assets/icon.png` → 运行该脚本，不再依赖临时脚本
+
+### `Pillow` 重新加入依赖，但位于 dev 依赖组
+
+- **修正 v2.5.0 的判断边界**：当时依据「`src/` 与 `tests/` 从未 import PIL」把 Pillow 判为多余依赖并移除，该结论对**运行期**依然成立；但图标生成这一构建期任务确实需要它 —— 移除后 `tools/make_icon.py` 立即以 `ModuleNotFoundError: No module named 'PIL'` 失败，证实了这一点
+- 因此执行 `uv add --dev Pillow`，将其放入 `[dependency-groups].dev`：运行期依赖仍不含 Pillow，打包产物也不会带上它
+- 实测版本 Pillow 12.3.0；`uv.lock` 由 202 个包更新为 203 个
+
+### 文档同步
+
+- `README.md`：新增「更换应用图标」一节（两步流程与生效范围）；目录树补 `tools/make_icon.py`
+- `docs/framework.md`：目录树补 `tools/make_icon.py`
+- `CLAUDE.md`：关键文件列表补 `tools/make_icon.py`，并说明 Pillow 位于 dev 依赖组的原因
+
+### 验证
+
+- `uv run python tools/make_icon.py` → 生成 149,177 字节的 ICO，含全部 7 档尺寸，脚本自校验通过
+- Pillow 读回：`ICO sizes = [(16,16), (24,24), (32,32), (48,48), (64,64), (128,128), (256,256)]`
+- Qt 实际加载：`ICON_IS_NULL = False`，`availableSizes()` 返回全部 7 档 —— 确认应用与资源管理器都能取到对应分辨率
+- 透明通道确认：256px 下 53.9% 像素完全透明
+
+
+---
+
+## v2.5.3 — 修复快捷键解析的两处静默丢失（$active 过滤 + 组合键截断）
+
+**日期**: 2026-10-02
+
+**背景**: 用户反馈 `test/ZZ/待适配MOD` 下的两个 MOD 在界面上看不到 `.ini` 里定义的快捷键。排查后发现两个**互不相关**的解析缺陷，都会静默丢弃快捷键。
+
+### 缺陷一：`condition = $active == 0` 的节被整体丢弃
+
+`parse_shortcuts()` 中有一条 v2.3.0 引入的规则：
+
+```python
+if condition and re.search(r"\$active\d*\s*==\s*0", condition):
+    continue
+```
+
+`待适配MOD` 的 3 个 ini 全部以 `condition = $active == 0` 约束换装快捷键，于是：
+
+| MOD | ini 中 `key =` 行数 | 修复前解析出的条目 |
+|---|---|---|
+| `DISABLED AstraOffDayFull` | 9 | **1**（唯一没有 condition 的 `[KeySwapColor]`） |
+| `DISABLED AstraShiningEriduFull` | 18 | **0** |
+
+**`$active` 的真实语义**：它是 MOD 作者自定义的全局变量，3DMigoto 对它没有值约定。典型用法见 `Velina.ini`：
+
+```ini
+[Present]
+    post $active = 0          ; 每帧先清零
+[KeySwap0]
+condition = $active == 1      ; 仅当该角色这一帧被渲染时才响应
+[TextureOverrideVelinaLegsBlend]
+    $active = 1               ; 渲染到该角色模型时置位
+```
+
+即"该 MOD 的角色这一帧是否出现在画面里"。而 `Astra.ini` / `AstraFES.ini` 中 `$active` 的**全部**出现是：`global $active` 声明、若干 `condition = $active == 0`、以及 `[Present]` 里的 `post $active = 0` —— **没有任何一处把它置为 1**，因此该条件**恒成立**，那些快捷键实际是"始终响应"的，完全有效。
+
+**全局统计**（`test/` 下排除备份后的 29 个 ini）：
+
+| 情况 | ini 数 |
+|---|---|
+| 只用 `$active == 1` | 26 |
+| 只用 `$active == 0` | 3（全部位于 `待适配MOD`） |
+| **同一文件中两者混用** | **0** |
+
+最后一行是关键证据：若该规则本意是"过滤掉同一 MOD 内的备选/未激活绑定"，就必须存在混用的情况，而**一次都没有**。可见这条规则从未实现它声称的意图，只是在无差别地抹掉采用 `== 0` 写法的 MOD —— 它当初仅基于蕾米埃尔 / 维琳奈系列（全部使用 `== 1`）推断而来，属未被样本验证的猜测。
+
+**修复**：移除该过滤，并在代码中写明原因，避免今后被重新加回。
+
+### 缺陷二：组合键只保留第一个键
+
+修复缺陷一后，`AstraFES.ini` 的 9 条快捷键全部显示为同一个 `Shift+r`，彼此无法区分。原因是 `_humanize_key()` 只取第一个非修饰 token（`elif not key:` 之后的分支永不执行）。
+
+3DMigoto 官方文档（[Key (section)](https://leotorrez.github.io/modding/docs/key)）明确说明：
+
+> **Key combinations** can be specified by separating key names with spaces, e.g. `"Shift Q"`. It is also possible to indicate that a key must _not_ be held for the binding to activate, e.g. `"NO_ALT F1"`.
+
+即空格分隔的**每一个**非修饰 token 都属于该键。`shift no_ctrl r 1` 应译为 **Shift + R + 1**。全局统计中 `MOD MOD KEY KEY` 形状出现 18 次、`KEY KEY` 形状出现 16 次（如 `VK_RETURN VK_UP`），均受此缺陷影响。
+
+**修复**：`_humanize_key()` 改为收集全部非修饰 token；`_human_to_raw()` 同步改为处理全部键 token —— 否则在快捷键面板里编辑这类组合键再写回 INI 时，会丢掉除最后一个以外的键。
+
+### 修改文件
+
+- `src/mod_manager/utils/ini_parser.py` — `parse_shortcuts()` 移除 `$active == 0` 过滤；`_humanize_key()` 与 `_human_to_raw()` 支持多键组合
+- `tests/test_utils.py` — `test_skips_inactive_condition` 反转为 `test_keeps_binding_gated_on_active_zero`（该测试原本把上述错误假设固化成了断言）；新增 `test_multi_key_combination_keeps_every_key` 与 `test_multi_key_combination_round_trips`
+
+### 验证
+
+| MOD | 修复前 | 修复后 |
+|---|---|---|
+| `DISABLED AstraOffDayFull` | 1 条 | **9 条**：`SwapColor→Ctrl+9`、`SwapSweater→Ctrl+1` … `SwapRing→Ctrl+8` |
+| `DISABLED AstraShiningEriduFull` | 0 条 | **18 条**：`AstraFES.ini` 的 `Shift+r+1`…`Shift+r+9` 与 `AstraSkin.ini` 的 `Shift+e+1`…`Shift+e+9`，标签依次为 Top / Ribbon / Skirt / Legs / Zipper / Glove / Underwear / Earrings / Choker |
+
+- `uv run pytest tests/ -q` → **75 passed**（新增 2 项）
+- **回归检查**（其余 MOD 不受影响）：`维琳奈` 79 条、`蕾米埃尔` 75 条，与修复前完全一致 —— 它们使用 `$active == 1`，原本就不触发该过滤规则
+- `格莉丝` 解析结果为 0 条属**正常**：该目录为空（无子目录、无任何文件），并非解析问题

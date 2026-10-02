@@ -59,6 +59,17 @@ uv run pyinstaller "MOD Manager.spec" --noconfirm
 
 产物位于 `dist/MOD Manager/`。`MOD Manager.spec` 会把 `assets/`、`resources/` 一并打包，并以 `assets/favicon.ico` 作为可执行文件图标。用户配置与运行时目录不属于打包内容。
 
+## 更换应用图标
+
+1. 把新图保存为 `assets/icon.png`（建议正方形，1024×1024 或更大；带透明通道会被保留）
+2. 重新生成多尺寸图标：
+
+```sh
+uv run python tools/make_icon.py
+```
+
+生成的 `assets/favicon.ico` 含 16 / 24 / 32 / 48 / 64 / 128 / 256 共 7 档尺寸。`ui/main_window.py` 的 `setWindowIcon()` 与 `MOD Manager.spec` 的 `icon=` 都指向这个文件，因此**开发运行的窗口图标与打包产物的 exe 图标会同时更新**，无需改动任何代码。
+
 ## 依赖管理
 
 ```sh
@@ -97,7 +108,8 @@ uv export --format requirements-txt > requirements.txt
 │   └── utils/                      # 纯文件系统 / 路径 / INI / 解压工具
 ├── tests/                          # pytest 单元测试
 └── tools/                          # 离线辅助脚本
-    └── fix_texcoord_stride.py      # 绝区零贴图坐标缓冲修复工具
+    ├── fix_texcoord_stride.py      # 绝区零贴图坐标缓冲修复工具
+    └── make_icon.py                # 由 assets/icon.png 生成多尺寸 favicon.ico
 ```
 
 > `config/mod_manager_config.json` 是本地用户配置（记录各游戏目录、仓库目录、隐藏角色、角色浏览状态等），由程序在首次运行时自动创建（`config/` 目录不存在时会一并创建）。它已被 `.gitignore` 忽略，不应提交。
