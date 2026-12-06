@@ -1261,3 +1261,451 @@ condition = $active == 1      ; 仅当该角色这一帧被渲染时才响应
 - `uv run pytest tests/ -q` → **75 passed**（新增 2 项）
 - **回归检查**（其余 MOD 不受影响）：`维琳奈` 79 条、`蕾米埃尔` 75 条，与修复前完全一致 —— 它们使用 `$active == 1`，原本就不触发该过滤规则
 - `格莉丝` 解析结果为 0 条属**正常**：该目录为空（无子目录、无任何文件），并非解析问题
+
+
+---
+
+## v2.6.0 — 新增「切换 MOD 后自动刷新」（免去手动按 F10）
+
+**日期**: 2026-10-02
+
+**背景**: 用户提出：每次在 MOD Manager 里切换 MOD 后都必须切回游戏按一次 F10（3DMigoto 的 `reload_config`）才生效，希望做成设置项自动完成；并询问置顶模式是否与该功能冲突。
+
+调研结论（依据 3DMigoto 源码与用户实际配置）：
+
+1. `d3dx.ini` 里的 `exclude_recursive = DISABLED*` 使被禁用的 MOD 不再加载 —— 所以改完文件夹名**必须让它重新扫描配置**才有意义
+2. 3DMigoto 用 `GetAsyncKeyState` **轮询全局键盘状态**（`input.cpp:139`），因此 `SendInput` 注入的按键一定读得到
+3. 但它有一道前置门槛（`input.cpp:532-542`）：
+
+   ```c
+   GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+   return (pid == GetCurrentProcessId());
+   ```
+
+   即**只有前台窗口属于游戏进程时，它才会处理按键**
+
+**关于置顶**：置顶（`WS_EX_TOPMOST`）改的是 Z 序，`GetForegroundWindow()` 返回的是接收键盘输入的窗口，二者正交 —— 所以**置顶本身不冲突**。真正的关键是"发键那一刻焦点在谁身上"：若用户正在置顶的 MOD Manager 上点按钮，游戏不是前台，按键会被直接忽略。
+
+### 新增 `src/mod_manager/utils/winapi.py`
+
+纯 ctypes 封装（不依赖 Qt，故归 `utils/` 层）：
+
+| 函数 | 用途 |
+|---|---|
+| `available()` | 非 Windows 平台静默降级为 False，保证测试套件可跨平台运行 |
+| `foreground_process_name()` | 前台窗口所属进程的可执行文件名 |
+| `find_window_for_process(names)` | 按进程名找可见顶层窗口（`EnumWindows` + `QueryFullProcessImageNameW`） |
+| `activate_window(hwnd)` | 切到前台（必要时先 `SW_RESTORE`） |
+| `send_key(vk)` | `SendInput` 注入一次按键（按下 + 抬起） |
+
+### 新增 `src/mod_manager/services/refresh_service.py`
+
+`RefreshService` —— 两级触发，均在调用线程内同步完成：
+
+- **`request(game_name)`**：登记一次待刷新（切换 MOD 后调用）
+- **`poll()`**（默认路径）：由 300 ms 定时器驱动，**一旦游戏成为前台窗口就补发刷新键**。不抢焦点、不打扰
+- **`flush_now()`**（可选）：激活游戏窗口 → 发键 → 把前台还给本程序。用于"一直不切回游戏"的场景（手柄，或置顶时只操作 MOD Manager），代价是焦点闪一下
+
+`configure()` 校验热键值域（越界回落到默认 `VK_F10`），关闭总开关时清空待刷新队列。
+
+### 其他改动
+
+- `config/constants.py`：新增 `GAME_PROCESSES`、`DEFAULT_REFRESH_VK = 0x79`（VK_F10）、`REFRESH_POLL_MS = 300`
+- `config/settings.py`：新增 `load_auto_refresh()` / `save_auto_refresh()`，默认 `enabled=True, on_focus=True, immediate=False`
+- `ui/pages/settings_page.py`：新增「MOD 刷新」设置组（三个开关）、`auto_refresh_changed` 信号与 `set_auto_refresh()`；总开关关闭时联动禁用另外两项
+- `ui/main_window.py`：持有 `RefreshService`、启动 `QTimer` 轮询、`showEvent` 登记本程序窗口句柄（供"立即刷新"归还前台）、`_toggle_mod()` 末尾调用 `request()` 入队
+- `services/__init__.py`、`utils/__init__.py`：导出新增模块
+
+### 进程名来源
+
+取自 `XXMI Launcher Config.json` 中各游戏 importer 的实际配置：
+
+| 游戏 | 进程名 |
+|---|---|
+| 终末地 | `Endfield.exe` |
+| 鸣朝 | `Client-Win64-Shipping.exe` |
+| 绝区零 | `ZenlessZoneZero.exe`（另含 `ZenlessZoneZeroBeta.exe`） |
+
+鸣朝的 `Client-Win64-Shipping.exe` 是通用虚幻引擎进程名，因此判定同时依赖"前台窗口"与"待刷新游戏的进程名"，不会仅凭进程名就发送。
+
+### 测试与验证
+
+- 新增 `tests/test_refresh.py` 共 10 项：禁用不排队、未知游戏不排队、热键越界回落、关闭开关清空队列、poll 仅在游戏处于前台时发送且只发一次、`on_focus` 关闭时不发送、立即刷新按序激活游戏窗口并归还前台、找不到窗口 / 激活失败时保留队列
+- `uv run pytest tests/ -q` → **85 passed**（原 75 + 10）
+- 实测 `winapi`：`foreground_process_name()` 正确返回当前前台进程；`find_window_for_process(['explorer.exe'])` 成功取到窗口句柄
+- 离屏 GUI 冒烟：三个设置卡片构建正常；切换开关会写入配置并实时更新服务状态；总开关关闭时子卡片随之禁用；`showEvent` 正确登记 owner 窗口句柄
+
+### 实现过程中修正的一处设计缺陷
+
+初版 `flush_now()` 在"找不到游戏窗口"时提前 return，却未清理待刷新标记 —— 导致 `request()` 返回"未排入"而队列里实际仍有残留，状态自相矛盾。已改为：**只有真正把键发出去之后才清除标记**；找不到窗口或激活失败时保留标记，交给 focus 触发兜底。该行为由 `test_immediate_without_a_game_window_keeps_the_refresh_queued` 与 `test_immediate_that_fails_to_activate_keeps_the_refresh_queued` 固定。
+
+### 待实测
+
+游戏当前未运行，因此"发键 → 3DMigoto 重载 → MOD 生效"的完整链路尚未端到端验证。以上结论均来自 3DMigoto 源码（`input.cpp` / `IniHandler.cpp`）与用户实际配置文件，首次实机使用需要确认两点：
+
+- "立即刷新"模式下焦点切换的 50 ms 延迟是否足够
+- 个别游戏在失焦瞬间是否会暂停，从而影响"立即刷新"的观感（"切回游戏时刷新"不受此影响）
+
+### 遗留事项
+
+- 本次**未触碰用户的任何游戏侧配置文件**（`d3dx.ini`、`d3dx_user.ini` 均未修改）
+- 顺带发现的安全问题：`E:\XXMI Launcher\XXMI Launcher Config.json` 第 18 行含一个明文 GitHub Token。该文件不属于本仓库，本次未使用其值、也未将其写入任何代码或文档，仅提示用户注意
+
+
+---
+
+## v2.6.1 — 修复打包版资源路径（PyInstaller 6.x 的 `_internal` 布局）
+
+**日期**: 2026-10-02
+
+**背景**: 用户询问"改用 uv 之后打包指令有变化吗"。为此实测跑了一次打包 —— 指令本身只是 conda → uv 的等价替换，但过程中发现打包产物**存在一个长期缺陷**：窗口图标与角色头像在打包版里根本加载不到。
+
+### 打包指令的变化
+
+| | 指令 |
+|---|---|
+| 旧（conda） | `conda run -n Mod_Manager pyinstaller "MOD Manager.spec" --noconfirm` |
+| 新（uv） | `uv run pyinstaller "MOD Manager.spec" --noconfirm` |
+
+另有两点与迁移无关、但一直成立的前提：必须在**项目根目录**执行（spec 里的 `'run.py'` 是相对路径），`--noconfirm` 用于覆盖既有 `dist/`。
+
+### 发现的问题：datas 落在 `_internal/` 下
+
+PyInstaller 6.0 起，`COLLECT` 默认把所有 datas 收进输出目录的 `_internal/` 子目录。实测打包后的布局：
+
+```
+dist/MOD Manager/
+├── MOD Manager.exe
+└── _internal/
+    ├── assets/        <- favicon.ico、icon.png 实际在这里
+    └── resources/     <- icons/MC、icons/ZMD …
+```
+
+而 `utils/paths.py` 的 `base_dir()` 在 frozen 模式下返回 `os.path.dirname(sys.executable)` —— 即 **exe 所在目录**。于是运行时解析出的路径全部落空：
+
+```
+assets_dir()          -> dist/MOD Manager/assets            不存在
+character_icon_dir()  -> dist/MOD Manager/resources/icons   不存在
+```
+
+**影响**：打包版没有窗口 / 任务栏图标（`apply_window_icon()` 的 `os.path.isfile()` 检查会静默跳过）、没有角色头像（回退为文字显示）；更糟的是 `ensure_app_directories()` 会照常在 exe 同级创建**空**的 `assets/` 与 `resources/icons/`，让人误以为资源已经就位。
+
+原 spec 末尾其实留下了线索 —— 注释写着 `Move data files from _internal to exe level`，但代码本身是空操作（重复 `import shutil, os`、`dist` 变量赋值后从未使用），说明这个坑被发现过却没修完。
+
+### 修复 `MOD Manager.spec`
+
+- 实现上述意图：打包完成后把 `assets/` 与 `resources/` 从 `_internal/` 上移到 exe 同级，并补充说明性注释
+- 用 `APP_NAME` 常量替换三处硬编码的 `'MOD Manager'`，输出根目录取自 PyInstaller 注入的 `DISTPATH`
+- 移除重复的 `import shutil, os` 与那几行死代码，补文件级 docstring（含用法）
+- `datas` 保持 `[('assets', 'assets'), ('resources', 'resources')]` 不变
+
+**注意**：`config/` **不**在此列 —— 它属于可写的用户数据，运行时由 `config_path()` 在 exe 同级自动创建，不应随包分发。
+
+### 验证
+
+修复前后的 `dist/MOD Manager/`：
+
+| | 修复前 | 修复后 |
+|---|---|---|
+| exe 同级 `assets/` | ✗（位于 `_internal/` 下） | ✓ 2 个文件 |
+| exe 同级 `resources/` | ✗（位于 `_internal/` 下） | ✓ 与源目录逐项一致 |
+| `_internal/assets`、`_internal/resources` | ✓（错位） | 已不存在 |
+| exe 启动 | ✓ 正常 | ✓ 正常 |
+
+- `resources/icons/` 源与产物逐目录核对一致：`MC` 46 个、`ZMD` 24 个，`SR` / `YS` / `ZZZ` 均为 0 —— 这三个**源目录本身就是空的**，并非打包遗漏
+- 打包命令 `uv run pyinstaller "MOD Manager.spec" --noconfirm` → exit 0，产物约 142 MB
+- 两次打包后均以 `QT_QPA_PLATFORM=offscreen` 启动 exe 观察 8 秒，确认未崩溃
+
+### 顺带说明
+
+`resources/` 被 `.gitignore` 第 30 行忽略，`git ls-files resources/` 结果为 0 —— 角色头像属本地素材、不入库，符合此前确认的归类策略
+
+
+---
+
+## v2.6.2 — 修复自动刷新完全无效（瞬时按键被 3DMigoto 整帧跳过）
+
+**日期**: 2026-10-02
+
+**背景**: 用户实机测试（绝区零运行中）反馈"新功能不生效"。借助游戏正在运行这一条件做了端到端排查，找到两个各自独立的缺陷 —— 其中第一个会让默认路径**百分之百失效**。
+
+### 排查过程与证据
+
+先逐项确认链路，结果全部正常：进程名 `ZenlessZoneZero.exe` 与运行中的 PID 13984 一致、`find_window_for_process()` 正确取到窗口 hwnd=722886、`RefreshService.request()/poll()` 状态机行为正确、`send_key()` 返回 True、配置走默认值 `enabled=True`。
+
+于是改用**游戏自身日志**作为客观判据。3DMigoto 重载时会重新解析全部 ini（数千个 MOD 条目），`d3d11_log.txt` 会明显增长；实测确认该日志在游戏空闲时**零增长**，因此增长量是可靠的判据。对比实验（每次先激活游戏窗口并确认 `foreground_process_name()` 返回 `ZenlessZoneZero.exe`）：
+
+| 发送方式 | 游戏是否前台 | 日志增长 |
+|---|---|---|
+| 瞬时 press + release（原实现） | **是** | **+0 字节** |
+| 保持 100 ms 的 press + release | **是** | **+3,252,673 字节** |
+
+**缺陷一（根因）**：`send_key()` 把「按下」和「抬起」放在**同一次 `SendInput` 调用**里，两者间隔不到 1 毫秒。而 3DMigoto 是按帧轮询 `GetAsyncKeyState` 识别按键的（其 `input.cpp` 的 `VKInputButton::CheckState`）——整个按键完整地落在两帧之间，它下一帧再轮询时键已经抬起，于是这次操作被彻底跳过，表现为"什么都没发生"。真实键盘的按下时长有几十毫秒，所以人手按键永远碰不到这个问题，只有程序化注入才会。
+
+**修复**：`send_key(vk, hold_ms=KEY_HOLD_MS)` 改为**两次独立的 `SendInput`**，中间保持 `KEY_HOLD_MS = 100` 毫秒。修复后同样的实测：日志 **+3,252,671 字节**（与手工发 100 ms 按键的 3,252,673 几乎完全一致），确认重载成功触发。
+
+**缺陷二**：`activate_window()` 的 `SetForegroundWindow` 返回 **False**。原因是 Windows 的**前台锁定** —— 除非调用进程此刻就是前台进程，否则该调用被直接拒绝（实测 `foreground now: 'python.exe'`，游戏并未被激活）。这会让「立即刷新」模式失效。
+
+**修复**：`activate_window()` 在调用前先轻点一下 Alt 键（`keybd_event(VK_MENU)`）解除前台锁定，再 `SetForegroundWindow`，最后抬起 Alt。这是 Windows 上沿用多年的惯用做法；实测修复后返回 True 且前台正确切到游戏。
+
+### 修改文件
+
+- `src/mod_manager/utils/winapi.py` —— 新增 `KEY_HOLD_MS`、`VK_MENU` 常量与 `import time`；`send_key()` 改为两段式并写明缘由；`activate_window()` 增加 Alt 解锁
+- `tests/test_refresh.py` —— 新增 `TestWinApiSendKey` 三项：按下/抬起必须是两次独立调用且中间留有保持时间、越界 vk 被拒、`activate_window` 的 `alt-down → setfg → alt-up` 调用顺序
+
+### 验证
+
+- `uv run pytest tests/ -q` → **88 passed**（原 85 + 3）
+- 实机端到端（绝区零 + ZZMI）：修复后单次 `send_key` 触发重载，日志 +3.25 MB 与手工按键量级一致
+- 未改动用户的任何游戏侧配置（`d3dx.ini`、`d3dx_user.ini` 均未触碰）
+
+### 说明
+
+- 排查期间为测试按键，曾用 Alt 技巧把游戏切到前台数次；未对游戏或 MOD 做任何修改
+- 本次涉及 `winapi.py` 与测试，用户实际使用的打包版需要**重新打包并覆盖**才会带上修复（该 exe 运行时无法覆盖，需先退出程序）
+
+---
+
+## v2.7.0 — 新增 UI 原型工程（pywebview + Vue 3 + Tailwind）与三套视觉方案
+
+**日期**: 2026-12-06
+
+### 背景与取舍
+
+用户要求重新设计界面，并允许使用 Python 以外的技术栈，但**动手前必须先说明技术栈与理由**。
+
+先做了一次代码计量：`src/` 共 **3186 行 / 31 个文件**，其中展示层 `ui/` 占 **1902 行 / 12 个文件（60%）**，业务层约 1284 行。
+
+结论：**只换展示层，不换语言**。业务层行数不多，但沉淀了高代价的细节——`send_key()` 的 100 ms 保持、`ini_parser.py` 对 3DMigoto 方言的解析、`archives.py` 的 zip/7z/rar 解压、`filesystem.py` 的 `DISABLED ` 命名规则。改用 Electron / Tauri / C# 会把 1284 行全部重写，并在同一批坑里重摔一次，同时把 142 MB 的包再抬高一档。
+
+最终方案：**Python 保留全部业务逻辑，视图层换成 pywebview + Vue 3 + Tailwind**。
+
+### 环境核实
+
+| 项 | 结果 |
+|---|---|
+| Node | `D:\nodejs\node.exe` v24.15.0 |
+| npm | 11.12.1（**pnpm 未安装**，故用 npm） |
+| WebView2 | 已安装 158.0.4370.61 —— pywebview 的硬前提 |
+
+### 新增文件（均位于 `web/`，不影响现有应用）
+
+| 文件 | 作用 |
+|---|---|
+| `web/package.json` | vue ^3.5.13；devDeps `@tailwindcss/vite`、`@vitejs/plugin-vue`、`tailwindcss`、`vite` ^6.0.7 |
+| `web/vite.config.js` | `base: './'`（关键）、插件 `vue()` + `tailwindcss()`、`outDir dist` |
+| `web/index.html` | 挂载点 `#app` |
+| `web/src/main.js` | `createApp(App).mount('#app')` |
+| `web/src/style.css` | 全部视觉差异收敛为 CSS 变量；`.panel` / `.chip` / `.mod-card` / `.char-item` / `.search` / `.switch` 等钩子类，组件本身不感知主题 |
+| `web/src/data.js` | 原型假数据：`THEMES`、`GAMES`、`CHARACTERS`（角色名与 `resources/icons` 一一对应）、`modsFor()`（用角色名做种子稳定生成 4~12 个 MOD） |
+| `web/src/App.vue` | 布局与状态编排；支持 `?theme=&game=&character=` 复现画面 |
+| `web/src/components/Sidebar.vue` | 游戏切换 + 角色列表 + 主题切换 |
+| `web/src/components/TopBar.vue` | 标题、搜索、网格/列表切换 |
+| `web/src/components/ModCard.vue` | MOD 卡片（缩略图占位、禁用标记、开关） |
+| `tools/sync_web_icons.py` | 把 `resources/icons/{ZMD,MC,ZZZ}` 复制到 `web/public/icons`，让前端用 `icons/<游戏>/<名称>.png` 引用 |
+| `tools/preview_web.py` | pywebview 预览入口，加载 `web/dist` |
+| `tools/shoot_web.ps1` | 本地 HTTP 服务 + Edge 无头截图，用于对比三套主题 |
+
+### 三套视觉方案
+
+统一布局（左侧 252px 侧栏 + 顶部工具条 + MOD 网格），只换皮肤：
+
+1. **玻璃拟态**（`data-theme="glass"`）—— 浅色渐变背景 + 三团光斑、`rgba(255,255,255,.58)` 面板、26px 模糊、20px 圆角、紫蓝渐变强调色
+2. **极简工具风**（`minimal`）—— `#fafafa` 背景、纯白面板、1px 灰边、8px 圆角、无模糊无阴影、黑色强调色；缩略图取消彩色蒙版保持黑白灰
+3. **深色沉浸**（`immersive`）—— 深色径向背景 + 青/品红光斑、`rgba(255,255,255,.045)` 面板、青色霓虹强调、14px 圆角、悬停发光描边
+
+### 关键技术点（踩过才知道）
+
+- **ES module 在 `file://` 下会被 CORS 拒绝加载**，页面直接白屏。因此 `preview_web.py` 必须用 `webview.start(http_server=True)`，由 pywebview 起本地 HTTP 服务；Vite 侧则必须 `base: './'`，否则产物里的 `/assets/...` 绝对路径在打包后 404。
+- **无头截图会被 Edge 的 HTTP 缓存骗**：改动 CSS 后截出来的 PNG 字节完全相同。`shoot_web.ps1` 改为每次使用全新临时 `--user-data-dir` 并追加随机查询串才可靠。
+- 缩略图规则 `-webkit-line-clamp` + `display:-webkit-box` 作为 flex 子项时不收缩，导致名字压到开关上；给 `.mod-card .name` 补 `flex:1 1 0; width:0; min-width:0` 后解决。
+
+### 验证
+
+- `cd web && npm run build` → 通过，`dist` 81 KB JS / 18 KB CSS，`dist/icons` 同步 70 张头像
+- `tools/shoot_web.ps1` 三套主题截图均正常渲染
+- `uv run python tools/preview_web.py` → 实测创建出标题为「MOD Manager · UI 原型」的 WebView2 窗口（6 个 `msedgewebview2` 子进程），`stderr` 为空
+
+### 未做与边界
+
+- **现有 PySide6 应用一行未改**，`uv run pytest tests/ -q` 仍为 **88 passed**
+- 原型尚未接入任何真实数据与 IPC：没有前端调用 Python 的桥，也没有读写 `config/mod_manager_config.json`
+- `pywebview` 暂作为 **dev 依赖**登记（`[dependency-groups].dev`），若最终采用再移入运行期依赖
+- `web/public/icons/`、`web/node_modules/`、`web/shots/` 已加入 `.gitignore`（头像属 `resources/` 的派生产物）
+
+---
+
+## v2.7.1 — UI 原型收敛为单一「极简工具风」，移除双主题与主题切换
+
+**日期**: 2026-12-06
+
+### 决策
+
+用户在 v2.7.0 的三套方案中选定 **极简工具风**（`minimal`），按约定删除另外两套（玻璃拟态、深色沉浸），原型不再保留主题切换。此后 `web/src/style.css` 的 `:root` 成为唯一观感来源，改样式只改这一处。
+
+### 改动内容
+
+| 文件 | 改动 |
+|---|---|
+| `web/src/style.css` | 整体重写为单主题：删除 `[data-theme]` 三套变量块与 `body::before` 光斑层；移除 `--blob-*`、`--blur`、`--shadow-hover` 中的主题差异；`:root` 直接写死极简风参数（`#fafafa` 背景、纯白面板、`#e6e6e6` 细边、10px 圆角、黑色强调色）；`.theme-switch` 更名 `.segmented`；缩略图取消彩色蒙版 |
+| `web/src/components/Sidebar.vue` | 删除「界面风格」切换区与 `themes` / `theme` 属性；品牌块由渐变改为纯黑方块；底部换成一行「原型数据 · 未接后端」说明 |
+| `web/src/components/TopBar.vue` | 视图切换的 `class="theme-switch"` 改为 `segmented` |
+| `web/src/data.js` | 删除 `THEMES` 导出 |
+| `web/src/App.vue` | 删除 `theme` 状态、`document.documentElement.dataset.theme` 写入与 `?theme=` 参数；新增 `?layout=list` 参数，便于截图复现列表视图 |
+| `tools/shoot_web.ps1` | 参数由 `-Themes` 改为 `-Queries`（多个用 `;` 分隔），按查询串自动命名输出；每张图使用全新临时 `--user-data-dir` 并追加随机串 |
+| `.gitignore` | 新增 `web/node_modules/`、`web/shots/`、`web/public/icons/`（头像属 `resources/` 的派生产物，不重复入库） |
+| `CLAUDE.md`、`README.md` | 新增 `web/` 原型的说明、构建与预览命令、`http_server=True` 的必要性 |
+
+### 极简风的具体观感
+
+- 背景 `#fafafa`，面板纯白 + 1px `#e6e6e6` 边框，圆角 10px，阴影仅 `0 1px 2px rgba(0,0,0,.04)`
+- 强调色纯黑 `#09090b`；游戏切换器为黑色实心胶囊
+- MOD 卡片：白底 + 细边，3:4 缩略图与文字区之间一条 `--border-soft` 分隔线；禁用态改为灰化 + 文字变浅灰，**不再使用删除线**（删除线在中文里读起来像"报错"而不是"已关闭"）
+- 列表视图：圆形头像 + 单行标题 + 次行状态说明，整列限宽 1000px，避免超宽屏上拉成一条
+
+### 过程中修掉的两个问题
+
+- 列表行的图标原为 32px 方块 `object-fit: contain`，头像缩在中间很难看；改为圆形 `cover` 后与侧栏角色列表一致
+- `tools/shoot_web.ps1` 改了 CSS 却截出**完全相同**的 PNG：Edge 无头模式复用了 HTTP 缓存。改为每次新临时 profile + 随机查询串后可稳定反映改动
+
+### 验证
+
+- `cd web && npm run build` → 通过；CSS 由 17.96 kB 降至 **14.96 kB**（删掉两套主题变量），JS 80.42 kB
+- `pwsh -File tools\shoot_web.ps1 -Queries 'default;layout=list;game=mc&character=Changli'` → 三张图均正常渲染
+- `uv run python tools\preview_web.py` → pywebview 窗口可正常打开
+- `uv run pytest tests/ -q` → **88 passed**（`src/` 未改动）
+
+### 边界
+
+- 仍为纯前端假数据，未接 `CharacterService` / `ModService`，也没有 js↔py 桥
+- 现有 PySide6 应用与打包流程完全未受影响的确认方式：`MOD Manager.spec` 的 `datas` 未包含 `web/`
+
+## v2.7.2 — MOD 卡片重做：接真实 preview.png，去掉椭圆与「看不清」问题
+
+**日期**: 2026-12-06
+
+### 背景
+
+用户反馈原卡片「啥也看不清」「椭圆形不好看」。实测确认两个真问题：
+
+- `web/src/style.css` 里 `.mod-card .thumb-art img` 用 `width: 62%; height: 62%`，在 3:4 的容器里百分比基准不同 → 宽高不等 → `border-radius: 50%` 渲染成**椭圆**
+- 卡片主体是一张 148×205 的白底卡片上浮着 90px 的头像框，**没有任何 MOD 内容**；原型里根本没有 MOD 预览图，卡片自然一片空白
+
+### 改动
+
+- **新增 `tools/sync_web_previews.py`**：从本机 XXMI 安装目录（`E:\XXMI Launcher\WWMI\Mods\ModList`）按角色抽取真实 `preview.png`，统一缩到 420px 宽、JPEG q80，写入 `web/public/previews/mc/`，同时生成静态清单 `web/src/data/previews.generated.js`
+  - 目录名中文的按 `CN_ALIAS` 映射（长离→Changli、今汐→Jinhsi、椿→Camellya、守岸人→Shorekeeper 等 11 条）
+  - 同名角色可能同时存在中文与英文两个目录（`秧秧_玄翎` / `Yangyang`），先全部收集再统一编号，避免后一次覆盖前一次
+  - `SKIP_PATTERN = re.compile(r"nsfw|sexy|lewd|nude|naked|topless|hentai|adult", re.I)` 过滤目录名命中这些词的 MOD
+  - 清单里带**真实文件夹名**（去掉 `DISABLED ` 前缀）、启用状态与预览图路径，因此卡片显示的就是本机真实 MOD
+  - 上限 `MAX_PER_CHAR = 12`；本次生成 **185 张 / 5.8 MB**
+- **`web/src/data.js`**：`modsFor(characterName)` 改为 `modsFor(gameId, characterName)`；有真实数据时直接用清单，没有时（终末地）回落到占位数据
+- **`web/src/components/ModCard.vue` 重写**：`预览图（4:5 全幅裁切）→ 名称（两行截断）→ 状态点 + 已启用/已禁用 + 开关`
+  - 预览图 `object-fit: cover` + `object-position: 50% 18%`：实测真实 preview 的 h/w 分布 **0.44~3.35**（中位数 0.99），偏上裁切才能留住角色头部
+  - 图片 `@error` 时自动退化为占位瓦片：`previews/` 不入库，新克隆的仓库不会出现破图标
+- **`web/src/style.css`**：删掉 `.thumb-art` / `.kind-pill` / `.badge-disabled` 一整套旧结构；禁用态不再整片去色（`grayscale(1) + opacity .45`）——那样整屏都是灰的，本身就是「看不清」的元凶，改为 `saturate(.72)` + `background #fbfbfc`
+- **占位瓦片**：没有真实预览的游戏用 45° 斜纹 + 「无预览」胶囊，而不是把角色立绘铺满卡片（同一张脸重复 12 次比空白更糟）
+- **`web/src/components/Sidebar.vue`**：角色 MOD 计数改为按「当前游戏 + 角色」计算（原来 `modsFor(name)` 传参变了会全变 0）
+- **`web/src/App.vue`**：网格最小列宽 148 → 164px；列表缩略图改用 MOD 自己的预览图，`.row-icon` 由 30px 圆形改为 40px 圆角方块（圆形下缩略图糊成一团）；默认落地游戏改为 `mc`（终末地本机没有 MOD，占位瓦片不适合当首屏）
+- `.gitignore` 增加 `web/public/previews/`
+
+### 效果
+
+- 卡片现在能一眼看清是什么 MOD：真实截图占满 4:5 区域，名称 13px 两行、按 `min-height: 2.7em` 固定高度保证网格对齐
+- 启用/禁用只靠「名称颜色 + 状态点 + 开关」区分，不再整片灰化
+
+### 验证
+
+- `uv run python tools/sync_web_previews.py` → 185 张 / 5.8 MB，清单 27 个角色
+- `cd web && npm run build` → 通过；JS 95.77 kB（gzip 36.23 kB），CSS 14.8 kB
+- `pwsh -File tools\shoot_web.ps1 -Queries 'game=mc&character=Changli;game=zmd;layout=list&game=mc&character=Changli'` → 网格 / 占位 / 列表三态均正常
+- `uv run pytest tests/ -q` → **88 passed**（`src/` 未改动）
+
+### 边界
+
+- 仍为纯前端原型，未接 `CharacterService` / `ModService`，开关只改内存状态，不动磁盘文件夹
+- 终末地没有可用的 MOD 目录（本机无 EFMI），所以该游戏只有占位瓦片
+
+## v2.7.3 — UI 原型接上真实数据：js↔py 桥、本机图片服务、导入预览图链路
+
+**日期**: 2026-12-06
+
+### 背景
+
+用户确认卡片方案后要求「导入 MOD 截图的逻辑要帮我保留」。原型此前只有静态演示数据，必须把 Python 侧真实的游戏目录、MOD 列表、启停操作与预览图导入接进来，同时不能丢掉原有的三种导入来源（选择文件 / 拖拽 / 剪贴板粘贴）。
+
+### 改动
+
+- **重写 `tools/preview_web.py`**
+  - 自建 `ThreadingHTTPServer(("127.0.0.1", 0), _Handler)`（随机端口）托管 `web/dist`，pywebview 改用 `url=` 加载 `http://127.0.0.1:<port>/index.html`，不再依赖 `http_server=True`
+  - `/fs?p=<urlquote 绝对路径>` 回传本机图片，只放行各游戏目录与 `resources/`，用 `os.path.commonpath` 判定，越界返回 403
+  - `class Api`：`bootstrap()` / `characters()` / `mods()` / `toggle()` / `import_preview()` / `reveal()`；`toggle` 调 `ModService.toggle_mod()` 后 `save_active_game()` 并 `refresh_service.request()`；`import_preview` 把 data URL 解码成 `preview.png` 写进 MOD 目录
+  - `Api.__init__` 起 daemon 线程每 `REFRESH_POLL_MS` 调一次 `refresh_service.poll()`，复用无 Qt 依赖的 `RefreshService`
+  - 修复 `Character` 是 frozen dataclass 且 `icon_path` 无默认值、构造时必须显式传 `character_icon_path(...)`
+  - 新增 `--serve-only <port>`：只起 HTTP 服务不开窗口（供无头截图与调试），并打印 `?http=1` 地址
+  - 新增 `--root 游戏=路径`（可重复）：本次会话内覆盖游戏目录，**不写回用户配置**，方便用真实 MOD 库预览
+- **前端 live / demo 双模式**
+  - 新增 `web/src/backend.js`：优先用 `window.pywebview.api`；没有 pywebview 但 URL 带 `?http` 时走 REST `/api/<method>` 兜底；两者都不满足才回退 `data.js` 演示数据
+  - `web/src/App.vue` 等 `pywebviewready` 事件（最多 1200ms）再初始化，避免误判成浏览器模式
+  - 新增 `web/src/components/PreviewImportDialog.vue`：点击选文件、拖拽、`Ctrl+V` 三种来源，保存前显示待导入图与「当前」图，未选新图时保存按钮禁用
+  - `web/src/components/ModCard.vue` 增加 hover 显示的「更换预览图」按钮与右键菜单入口
+  - `web/src/components/Sidebar.vue`：角色计数用后端返回的 `count`；没有头像文件时退回首字头像 `.char-fallback`（真实库里有 40+ 角色无图标）
+  - `web/src/style.css` 追加 `.thumb-action` / `.row-action` / `.dialog` / `.drop-zone` / `.char-fallback` 等类
+- **`_Handler.do_POST` 实现 REST 兜底**：`/api/<method>` 接 JSON body 作为 kwargs，异常以 `{"ok": false, "error": "..."}` 回给前端
+
+### 效果
+
+- 真实窗口启动后 `[api] bootstrap: 已配置的游戏 = ['终末地', '鸣朝', '绝区零']`，界面显示「真实数据 · 已连接本机 MOD 目录」
+- 用 `--root` 指向 `E:\XXMI Launcher\WWMI\Mods\ModList` 时，侧栏列出真实 48 个角色，`长离` 下 80 个 MOD 全部带真实预览图与真实文件夹名
+- 导入预览图链路完整保留，并新增「整卡右键」这一更快的入口
+
+### 原因
+
+只换展示层、不重写业务层的既定方案要求界面能直接调用既有 `ModService` / `RefreshService` / `ConfigService`；用自建 HTTP 服务而非 `file://` 是因为产物是 ES module，`file://` 下会被 CORS 拒绝加载。`--serve-only` 与 `?http` 兜底让无头截图也能跑真实数据，避免只能截演示态。
+
+## v2.7.4 — 「已启用」状态点改绿 + 修复更换预览图弹窗里预览图只露三分之一
+
+**日期**: 2026-12-06
+
+### 背景
+
+用户反馈两点：网格视图里「已启用」前面的小圆点想要绿色；「更换预览图」弹窗里的预览图显示不全，大概只能看到 1/3。
+
+### 改动
+
+- **状态点改绿**（`web/src/style.css`）
+  - 新增变量 `--on-dot: #16a34a`，`.state-dot` 改用 `var(--on-dot)`
+  - 不动 `--on`：它同时喂给开启态的开关（`.switch` 选中态），改它会让开关一起变绿；`.mod-card.disabled .state-dot` 仍是 `var(--off)` 灰色
+- **修复弹窗预览图被裁切**（`web/src/style.css`）
+  - 根因：`.drop-zone` 是 `display: grid; place-items: center` 的定高容器，`img` 作为唯一的 grid 项目会**撑高那个隐式行**，`max-height: 100%` 于是解到被撑大的行上而失去约束；容器 `overflow: hidden` 直接把它裁掉，竖图只剩顶部一小截（1139px 高的图在 340px 区里正好约 1/3）
+  - 改法：`.drop-zone img` 改为 `position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); object-fit: contain`，把尺寸与容器彻底解耦
+  - 预览区高度 240px → 340px，给竖图留更多空间
+- **`web/src/App.vue`**：自查参数 `?peek=import` 增加 `?peekmod=<关键词>`，可指定摊开哪一个 MOD 的弹窗
+
+### 效果
+
+- 网格卡片里已启用是绿色圆点、已禁用是灰色圆点，开关仍保持黑白配色
+- 实测 `E:\XXMI Launcher\WWMI\Mods\ModList\Lynae\...\preview.png`（421×1139，比例 1:2.7）现在完整显示，按比例缩到约 242×320 并居中留白；横图（420×414）同样完整显示
+
+### 原因
+
+`contain` 语义就是「完整看到整张图」，MOD 预览图长宽比从 0.44 到 3.35 分布极散，只有等比缩放 + 留白才能在弹窗里稳定地看清全图；若想更满可以改 `cover`，但会重新丢内容。
+
+## v2.7.5 — 预览图同步脚本去掉硬编码的本机路径
+
+**日期**: 2026-12-06
+
+### 改动
+
+- `tools/sync_web_previews.py` 不再写死 `E:\XXMI Launcher\WWMI\Mods\ModList`
+  - 新增 `--src <路径>` 参数与 `MOD_MANAGER_WWMI` 环境变量，`resolve_source()` 按此优先级解析
+  - 未指定时打印用法并退出，避免误以为已同步
+  - 文件头补充两种调用方式的说明
+
+### 效果
+
+同一命令 `uv run python tools/sync_web_previews.py --src "<ModList 路径>"` 重新生成 185 张预览图与清单，产物与改前一致。
+
+### 原因
+
+脚本即将随仓库公开，代码里保留本机的绝对安装路径既无用（换台机器就失效）也暴露了本机目录结构。

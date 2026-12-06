@@ -62,7 +62,8 @@ uv run python run.py       # uv run 会自动使用项目根目录下的 .venv/
 │   │   └── mod_entry.py            # ModEntry / ImportResult / ShortcutEntry
 │   ├── services/
 │   │   ├── character_service.py    # 角色业务逻辑（支持游戏名参数）
-│   │   └── mod_service.py          # 模组业务逻辑（含 enable_single_mod）
+│   │   ├── mod_service.py          # 模组业务逻辑（含 enable_single_mod）
+│   │   └── refresh_service.py      # 切换 MOD 后触发 3DMigoto 重载（两级触发）
 │   ├── ui/
 │   │   ├── main_window.py          # 主窗口控制器（FluentWindow 子类，核心）
 │   │   ├── workers.py              # PreviewLoader / ExtractWorker / ModImportWorker 后台线程
@@ -79,12 +80,14 @@ uv run python run.py       # uv run 会自动使用项目根目录下的 .venv/
 │       ├── archives.py             # 压缩包解压引擎（zip / 7z / rar，无 Qt 依赖）
 │       ├── filesystem.py           # 文件系统工具函数
 │       ├── ini_parser.py           # INI 快捷键解析
-│       └── paths.py                # 路径解析（含图标子目录路由）
+│       ├── paths.py                # 路径解析（含图标子目录路由）
+│       └── winapi.py               # Win32 封装：前台窗口 / 进程名 / SendInput（纯 ctypes）
 └── tests/
     ├── test_models.py              # 模型单元测试
     ├── test_services.py            # 服务层单元测试
     ├── test_utils.py               # 工具函数单元测试
-    └── test_archives.py            # 解压引擎单元测试
+    ├── test_archives.py            # 解压引擎单元测试
+    └── test_refresh.py             # 自动刷新服务单元测试
 ```
 
 ## 分层架构

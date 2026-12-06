@@ -116,6 +116,8 @@ uv lock --upgrade && uv sync
 - `src/mod_manager/utils/filesystem.py` —— `find_preview_image()`、`display_mod_name()`、`toggle_mod_name()`、`parse_character_list()`
 - `src/mod_manager/utils/archives.py` —— `extract_archive()`，zip / 7z / rar 的纯解压引擎（不依赖 Qt）
 - `src/mod_manager/utils/paths.py` —— `base_dir()` 在开发模式下相对源码树解析，打包（PyInstaller）后改用 `sys.executable` 所在目录；`config_path()` 指向 `config/mod_manager_config.json`，并在该目录缺失时自动创建
+- `src/mod_manager/utils/winapi.py` —— 纯 ctypes 的 Win32 封装：前台窗口的进程名、按进程名查找窗口、`SendInput` 注入按键；非 Windows 平台降级为空操作
+- `src/mod_manager/services/refresh_service.py` —— `RefreshService`：切换 MOD 后触发 3DMigoto 重载。默认在游戏成为前台窗口时补发按键（不抢焦点），可选「立即刷新」模式（激活游戏窗口发键后再归还前台）
 - `src/mod_manager/config/settings.py` —— `ConfigService` 读写 `config/mod_manager_config.json` 中的多游戏路径等配置
 - `tools/make_icon.py` —— 由 `assets/icon.png`（母版）生成多尺寸 `assets/favicon.ico`，是更换应用图标的唯一入口；依赖 Pillow，故 Pillow 位于 `[dependency-groups].dev` 而非运行期依赖
 
@@ -131,6 +133,38 @@ uv lock --upgrade && uv sync
 - 该文件由应用**运行时自动创建**：`config_path()` 在返回路径前执行 `os.makedirs(config_dir(), exist_ok=True)`，因此首次运行、或用户删除了 `config/` 目录之后都会自动补建，无需手工创建
 - `ConfigService._config_path()` 直接复用 `config_path()`，不再自行拼接路径（原先两处逻辑重复）
 - 已写入 `.gitignore`（该规则不带斜杠，可匹配任意层级，对 `config/` 下的同名文件依然生效），属用户本地状态，不属于打包内容，不应提交
+
+### UI 原型 `web/`（尚未接入应用）
+
+`web/` 是一套 **pywebview + Vue 3 + Tailwind v4 + Vite 6** 的界面原型，用来验证「把展示层换掉、保留全部 Python 业务逻辑」的可行性。**它不参与现有 PySide6 应用的运行与打包**，`src/` 里的代码也不依赖它。
+
+- 选型理由与三套视觉方案的对比记录见 `docs/version.md` 的 v2.7.0；v2.7.1 起已收敛为单一「极简工具风」
+- `web/src/style.css` 的 `:root` 是**唯一**的观感参数来源（颜色、圆角、阴影、边框），组件只用 `.panel` / `.chip` / `.mod-card` / `.char-item` 等钩子类，不写死颜色
+- 角色头像不在 `web/` 里维护：由 `tools/sync_web_icons.py` 从 `resources/icons/{ZMD,MC,ZZZ}` 复制到 `web/public/icons`，该目录已被 `.gitignore` 忽略
+- **MOD 预览图同理**：`tools/sync_web_previews.py` 从本机 XXMI 的 `WWMI\Mods\ModList` 按角色抽 `preview.png`，缩到 420px 宽后写入 `web/public/previews/mc`（同样被忽略），并生成静态清单 `web/src/data/previews.generated.js`（**入库**，勿手改）。清单还带上真实文件夹名与启用状态，所以卡片展示的是本机真实 MOD
+- 终末地本机没有 MOD 目录（无 EFMI），该游戏只有占位瓦片；卡片在图片 `@error` 时也会退化为占位瓦片，因此新克隆的仓库没有 `previews/` 也不会出现破图标
+- 构建、预览与调试：
+
+```sh
+cd web && npm install && npm run build   # 产物在 web/dist
+
+# 真实数据（本机 pywebview 窗口，依赖 WebView2）
+uv run python tools\preview_web.py
+# 临时指向别的 MOD 库，不写回用户配置
+uv run python tools\preview_web.py --root "鸣朝=E:\XXMI Launcher\WWMI\Mods\ModList"
+# 只起 HTTP 服务不开窗口（无头截图 / 排查用），随后访问打印出的 ?http=1 地址
+uv run python tools\preview_web.py --serve-only 8765
+```
+
+- **产物是 ES module，必须经 HTTP 提供**：`file://` 下会被 CORS 拒绝加载，表现为白屏。因此 `preview_web.py` 自建 `ThreadingHTTPServer` 托管 `web/dist`，Vite 也必须 `base: './'`
+- **live / demo 双模式**（`web/src/backend.js`）：有 `window.pywebview.api` 走真实数据；没有但 URL 带 `?http` 时走 REST 兜底 `/api/<method>`；都没有才回退 `web/src/data.js` 的演示数据。`App.vue` 会先等 `pywebviewready`（最多 1200ms），否则会误判成浏览器模式
+- **本机图片服务**：`/fs?p=<urlquote 绝对路径>` 只放行各游戏目录与 `resources/`（`os.path.commonpath` 判定），越界返回 403。MOD 预览图、角色头像都走这条路径，不再复制进 `web/public`
+- **导入预览图链路**（v2.7.3 起，必须保留）：`ModCard.vue` hover 出现的「更换预览图」按钮或整卡右键 → `PreviewImportDialog.vue` → 选文件 / 拖拽 / `Ctrl+V` 三种来源 → `Api.import_preview()` 解码 data URL 写成该 MOD 目录下的 `preview.png`
+- 角色没有头像文件时 `Sidebar.vue` 退回首字头像 `.char-fallback`（真实库里 40+ 角色无图标），不要只留一个空框
+- `tools/shoot_web.ps1` 用本地 HTTP 服务 + Edge 无头模式截图，支持 `-Queries 'layout=list;game=mc&character=Changli'`；每次使用全新临时 profile，否则会命中 HTTP 缓存截出旧画面
+- `App.vue` 支持 `?peek=import` 直接把导入弹窗摊开，供无头截图与自查
+- MOD 卡片是 `web/src/components/ModCard.vue`：预览图 4:5 `cover` + `object-position: 50% 18%`（真实 preview 的 h/w 实测 0.44~3.35，偏上裁切才留得住头部）、名称两行截断、状态点 + 开关。**禁用态只做 `saturate(.72)`，不要整片 `grayscale + opacity`**，否则整屏发灰、什么也看不清
+- `pywebview` 目前登记在 `[dependency-groups].dev`，若最终采用需移入运行期依赖
 
 ### 文档归类
 
