@@ -1,3 +1,4 @@
+from . import winapi
 from .filesystem import (
     display_mod_name,
     find_preview_image,

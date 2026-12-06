@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 
-from .constants import GAME_NAMES
+from .constants import DEFAULT_REFRESH_VK, GAME_NAMES
 from ..utils.paths import config_path
 
 
@@ -141,6 +141,35 @@ class ConfigService:
             data["character_states"] = {}
         key = f"{game_name}:{character_name}"
         data["character_states"][key] = state
+        self._save(data)
+
+    # ------------------------------------------------------------------
+    # Auto refresh (inject 3DMigoto's reload key after a MOD switch)
+    # ------------------------------------------------------------------
+
+    def load_auto_refresh(self) -> dict:
+        data = self._load()
+        cfg = data.get("auto_refresh", {})
+        if not isinstance(cfg, dict):
+            cfg = {}
+        try:
+            vk = int(cfg.get("hotkey_vk", DEFAULT_REFRESH_VK))
+        except (TypeError, ValueError):
+            vk = DEFAULT_REFRESH_VK
+        return {
+            "enabled": bool(cfg.get("enabled", True)),
+            "on_focus": bool(cfg.get("on_focus", True)),
+            "immediate": bool(cfg.get("immediate", False)),
+            "hotkey_vk": vk if 0 < vk < 256 else DEFAULT_REFRESH_VK,
+        }
+
+    def save_auto_refresh(self, **changes) -> None:
+        data = self._load()
+        cfg = data.get("auto_refresh")
+        if not isinstance(cfg, dict):
+            cfg = {}
+        cfg.update(changes)
+        data["auto_refresh"] = cfg
         self._save(data)
 
     # ------------------------------------------------------------------

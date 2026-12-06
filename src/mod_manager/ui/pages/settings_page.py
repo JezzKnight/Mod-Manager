@@ -7,7 +7,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qfluentwidgets import FluentIcon, PushSettingCard, ScrollArea, SettingCardGroup, SwitchSettingCard, setTheme, Theme, qconfig
+from qfluentwidgets import (
+    FluentIcon,
+    PushSettingCard,
+    ScrollArea,
+    SettingCardGroup,
+    SwitchSettingCard,
+    setTheme,
+    Theme,
+    qconfig,
+)
 from qfluentwidgets.common.style_sheet import isDarkTheme
 
 from ...config.constants import GAME_NAMES
@@ -17,6 +26,8 @@ class SettingsPage(QWidget):
     folder_choose_requested = Signal(str)
     repo_folder_requested = Signal()
     game_enabled_changed = Signal(str, bool)  # game_name, enabled
+    # Auto-refresh option changed: key ("enabled" / "on_focus" / "immediate"), value
+    auto_refresh_changed = Signal(str, bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -87,6 +98,44 @@ class SettingsPage(QWidget):
         self._repo_group.addSettingCard(self._repo_card)
         root.addWidget(self._repo_group)
 
+        # Auto refresh (send 3DMigoto's reload key after switching MODs)
+        self._refresh_group = SettingCardGroup("MOD 刷新", self)
+
+        self._refresh_enable_card = SwitchSettingCard(
+            icon=FluentIcon.SYNC,
+            title="切换 MOD 后自动刷新",
+            content="免去每次都要切回游戏按 F10",
+            parent=self,
+        )
+        self._refresh_enable_card.switchButton.checkedChanged.connect(
+            lambda checked: self._on_auto_refresh_changed("enabled", checked)
+        )
+        self._refresh_group.addSettingCard(self._refresh_enable_card)
+
+        self._refresh_focus_card = SwitchSettingCard(
+            icon=FluentIcon.HISTORY,
+            title="切回游戏时刷新",
+            content="不抢焦点：等你切回游戏的那一刻自动发送",
+            parent=self,
+        )
+        self._refresh_focus_card.switchButton.checkedChanged.connect(
+            lambda checked: self._on_auto_refresh_changed("on_focus", checked)
+        )
+        self._refresh_group.addSettingCard(self._refresh_focus_card)
+
+        self._refresh_now_card = SwitchSettingCard(
+            icon=FluentIcon.SPEED_HIGH,
+            title="立即刷新",
+            content="切换后立刻激活游戏窗口并发送（焦点会闪一下，适合置顶或用手柄时）",
+            parent=self,
+        )
+        self._refresh_now_card.switchButton.checkedChanged.connect(
+            lambda checked: self._on_auto_refresh_changed("immediate", checked)
+        )
+        self._refresh_group.addSettingCard(self._refresh_now_card)
+
+        root.addWidget(self._refresh_group)
+
         # Appearance
         self._appearance_group = SettingCardGroup("外观", self)
         self._theme_card = SwitchSettingCard(
@@ -122,6 +171,13 @@ class SettingsPage(QWidget):
     def _on_theme_toggled(self, checked: bool) -> None:
         setTheme(Theme.DARK if checked else Theme.LIGHT)
 
+    def _on_auto_refresh_changed(self, key: str, value: bool) -> None:
+        if key == "enabled":
+            # The two trigger modes are meaningless while the feature is off
+            self._refresh_focus_card.setEnabled(value)
+            self._refresh_now_card.setEnabled(value)
+        self.auto_refresh_changed.emit(key, value)
+
     def set_path(self, game_name: str, path: str) -> None:
         if game_name in self.folder_cards:
             self.folder_cards[game_name].setContent(path if path else "未设置")
@@ -136,3 +192,18 @@ class SettingsPage(QWidget):
             self._game_switches[name].switchButton.blockSignals(False)
         if name in self.folder_cards:
             self.folder_cards[name].setVisible(enabled)
+
+    def set_auto_refresh(self, cfg: dict) -> None:
+        """Sync the three switches from config without emitting signals."""
+        enabled = bool(cfg.get("enabled", True))
+        pairs = (
+            (self._refresh_enable_card, enabled),
+            (self._refresh_focus_card, bool(cfg.get("on_focus", True))),
+            (self._refresh_now_card, bool(cfg.get("immediate", False))),
+        )
+        for card, value in pairs:
+            card.switchButton.blockSignals(True)
+            card.switchButton.setChecked(value)
+            card.switchButton.blockSignals(False)
+        self._refresh_focus_card.setEnabled(enabled)
+        self._refresh_now_card.setEnabled(enabled)

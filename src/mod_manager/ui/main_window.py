@@ -4,7 +4,7 @@ import json
 import os
 import shutil
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -20,12 +20,13 @@ from PySide6.QtWidgets import (
 
 from qfluentwidgets import Dialog, FluentIcon, FluentWindow, InfoBar, InfoBarPosition, LineEdit, MessageBoxBase, NavigationItemPosition, PushButton, SubtitleLabel, SwitchButton
 
-from ..config.constants import ARCHIVE_FILTER, EDITOR_AVATAR_SIZE, GAME_NAMES, IMAGE_FILTER
+from ..config.constants import ARCHIVE_FILTER, EDITOR_AVATAR_SIZE, GAME_NAMES, IMAGE_FILTER, REFRESH_POLL_MS
 from ..config.settings import ConfigService
 from ..models.character import Character
 from ..models.mod_entry import ModEntry
 from ..services.character_service import CharacterService
 from ..services.mod_service import ModService
+from ..services.refresh_service import RefreshService
 from ..utils.filesystem import is_dir, parse_character_list
 from ..utils.ini_parser import _human_to_raw, update_key_in_ini
 from ..utils.paths import base_dir, ensure_app_directories, window_icon_path
@@ -72,6 +73,7 @@ class ModManagerWindow(FluentWindow):
         self.config_service = ConfigService()
         self.character_service = CharacterService()
         self.mod_service = ModService()
+        self.refresh_service = RefreshService()
 
         self.active_game = self.config_service.load_active_game()
         enabled = self.config_service.load_game_enabled()
@@ -91,6 +93,12 @@ class ModManagerWindow(FluentWindow):
         self.home_page.set_active_game(self.active_game)
         self.editor_page.set_active_game(self.editor_active_game)
         self.connect_signals()
+        self._load_auto_refresh()
+        # Cheap 300 ms poll: does nothing at all until a refresh is queued
+        self._auto_refresh_timer = QTimer(self)
+        self._auto_refresh_timer.setInterval(REFRESH_POLL_MS)
+        self._auto_refresh_timer.timeout.connect(self._poll_auto_refresh)
+        self._auto_refresh_timer.start()
         self.scan_characters()
 
     @property
@@ -167,6 +175,7 @@ class ModManagerWindow(FluentWindow):
         sb.folder_choose_requested.connect(self._choose_game_folder)
         sb.repo_folder_requested.connect(self._choose_repo_folder)
         sb.game_enabled_changed.connect(self._on_game_enabled_toggled)
+        sb.auto_refresh_changed.connect(self._on_auto_refresh_changed)
         self.repo_page.extract_requested.connect(self._extract_repo_file)
 
     # ------------------------------------------------------------------
@@ -192,6 +201,28 @@ class ModManagerWindow(FluentWindow):
             handle.setFlags(handle.flags() | Qt.WindowStaysOnTopHint)
         else:
             handle.setFlags(handle.flags() & ~Qt.WindowStaysOnTopHint)
+
+    # ------------------------------------------------------------------
+    # Auto refresh (make 3DMigoto rescan after a MOD folder rename)
+    # ------------------------------------------------------------------
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # "Immediate refresh" hands the foreground back here afterwards
+        self.refresh_service.set_owner_window(int(self.winId()))
+
+    def _load_auto_refresh(self) -> None:
+        cfg = self.config_service.load_auto_refresh()
+        self.refresh_service.configure(**cfg)
+        self.settings_page.set_auto_refresh(cfg)
+
+    def _on_auto_refresh_changed(self, key: str, value: bool) -> None:
+        self.config_service.save_auto_refresh(**{key: value})
+        self._load_auto_refresh()
+
+    def _poll_auto_refresh(self) -> None:
+        if self.refresh_service.poll():
+            self.set_status("已发送刷新键，游戏将重新加载 MOD")
 
     def _switch_game(self, game_name: str) -> None:
         if self.active_game == game_name:
@@ -381,6 +412,9 @@ class ModManagerWindow(FluentWindow):
             self.home_page.mod_viewer.refresh_one_card(mods, idx)
         else:
             self.home_page.mod_viewer.set_mods(mods)
+        # The folder rename only takes effect in-game once 3DMigoto rescans its
+        # config, so queue a reload (sent while the game is next in the foreground)
+        self.refresh_service.request(self.active_game)
 
     def _delete_enabled_mod(self) -> None:
         character = self.selected_character
