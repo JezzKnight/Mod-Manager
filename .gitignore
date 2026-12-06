@@ -24,9 +24,16 @@ Thumbs.db
 # Project
 mod_manager_config.json
 
+# Web 原型（web/）
+web/node_modules/
+web/shots/
+# 角色头像由 tools/sync_web_icons.py 从 resources/ 复制，属于派生产物，不入库
+web/public/icons/
+
 # 本地资料与测试素材，不入库；docs/ 与 assets/ 属于仓库内容，请勿加入此列表
 test/
 tests/
 resources/
 mod_manager_config.json
-CLAUDE.md 
+CLAUDE.md
+web/public/previews/
