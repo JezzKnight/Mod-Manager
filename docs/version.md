@@ -1709,3 +1709,63 @@ character_icon_dir()  -> dist/MOD Manager/resources/icons   不存在
 ### 原因
 
 脚本即将随仓库公开，代码里保留本机的绝对安装路径既无用（换台机器就失效）也暴露了本机目录结构。
+
+---
+
+## v3.0.0 — Tauri 2 初版迁移记录
+
+**日期**: 2026-12-12
+
+### 背景与目标
+
+初版迁移采用 Tauri 2、Rust、React 19、TypeScript 和 Tailwind CSS v4。下文记录迁移时的实现和验证结果，后续调整见本节末尾。
+
+### 新增文件
+
+- **前端工程配置（根目录）**：
+  - `package.json`、`vite.config.ts`、`tsconfig.json`、`index.html`
+- **前端源码（`frontend/`）**：
+  - `frontend/main.tsx`、`frontend/index.css`（Obsidian Dark / Porcelain Light 双极简主题变量、细滚动条、`content-visibility` 虚拟化与键盘键帽样式）
+  - `frontend/types.ts`、`frontend/api.ts`（Tauri `invoke` / `listen` / 原生文件对话框封装）
+  - `frontend/App.tsx`（全局状态编排、乐观切换、原生 Tauri 压缩包拖拽导入、全局快捷键与事件监听）
+  - `frontend/components/TitleBar.tsx`（无边框自定义标题栏、游戏徽标、`Ctrl+K` 面板入口、F10 重载、窗口置顶、主题切换与窗口控制）
+  - `frontend/components/NavRail.tsx`（左侧极窄功能导轨：MOD 库 / 角色 / 仓库 / 设置）
+  - `frontend/components/CommandPalette.tsx`（`Ctrl+K` 全局命令面板：秒切游戏/角色/MOD 启停/命令）
+  - `frontend/components/ShortcutPanel.tsx`（右侧快捷键检视面板，支持键盘按键实时录制改键并写回 `.ini`）
+  - `frontend/components/PreviewImportModal.tsx`（预览图导入弹窗：本地浏览 / 拖拽 / `Ctrl+V` 剪贴板粘贴）
+  - `frontend/components/LightboxModal.tsx`（原图大图灯箱预览）
+  - `frontend/components/ToastContainer.tsx`（右下角通知栈）
+  - `frontend/pages/LibraryPage.tsx`（角色侧栏、4:5 / 1:1 / 16:10 比例切换、网格/列表视图、卡片悬浮快捷栏、右键菜单与删除确认）
+  - `frontend/pages/CharactersPage.tsx`（角色新建/重命名/删除、头像导入、JSON 批量导入、主页可见性开关）
+  - `frontend/pages/RepositoryPage.tsx`（仓库列表、多选解压、跨游戏角色选择器移动、批量删除）
+  - `frontend/pages/SettingsPage.tsx`（游戏启用开关与主目录、仓库目录、3DMigoto 自动刷新策略与快捷键 VK 选择、外观偏好）
+- **Rust / Tauri 2 后端（`src-tauri/`）**：
+  - `src-tauri/Cargo.toml`、`src-tauri/build.rs`、`src-tauri/tauri.conf.json`、`src-tauri/capabilities/default.json`、`src-tauri/icons/*`
+  - `src-tauri/src/constants.rs`、`models.rs`、`config.rs`（完全兼容既有 `config/mod_manager_config.json` 并保留未知字段）
+  - `src-tauri/src/filesystem.rs`（`DISABLED ` 前缀、`preview.png` 与父目录回退、Windows 保留名清理、角色清单 JSON 解析）
+  - `src-tauri/src/ini_parser.rs`（完整移植 `[KeySwapN]` / `[Key...]` 解析、多键组合人性化与写回 `.ini`）
+  - `src-tauri/src/archives.rs`（`.zip` UTF-8/GBK 回退、`.7z` 纯 Rust `sevenz-rust` 解压、`.rar` CLI 调用与智能顶层目录识别）
+  - `src-tauri/src/winapi.rs` & `refresh.rs`（基于 `windows` crate 移植前台进程检测、Alt 解锁 `SetForegroundWindow`、两段式 100ms `SendInput` 与 300ms 异步轮询）
+  - `src-tauri/src/thumbs.rs`（自定义 `modimg://` 本地图片协议，按路径+修改时间+宽度生成并缓存 WebP 缩略图，同时校验允许目录越界防护）
+  - `src-tauri/src/commands.rs`、`lib.rs`、`main.rs`
+- **配置调整**：
+  - `.gitignore` 增加 `node_modules/`、`src-tauri/target/`、`src-tauri/gen/`
+
+### 验证
+
+- `npm run build`（`tsc -b && vite build`）→ 通过（`dist/` 产物 CSS 33.29 kB、JS 343.26 kB）
+- `cargo test` → 5 个 Rust 单元测试全部通过（`0 failed`，零编译警告）
+- `npx tauri build --no-bundle` → Release 打包通过，生成独立可执行文件 `src-tauri/target/release/mod-manager.exe`
+
+
+### v3.0.0 后续重构 · 2026-12-12
+
+- 默认启用终末地、鸣潮和绝区零，兼容旧“鸣朝”键及其隐藏角色列表。配置损坏时拒绝覆盖，提供重试入口。
+- 统一顶栏与角色侧栏，增加启用状态筛选、深浅主题、右键操作、按需快捷键抽屉及三类删除确认。扫描请求按当前选择失效，切换角色时丢弃过期结果。
+- 图片解码移到后台，限制并行数量。切换模组不再遍历全部 INI。按键写回核对原始值，保留其他按键、编码字节和换行符。
+- 解压完成后再将模组移入角色目录，校验文件名与目标层级，独占启用先检查冲突。重载请求分游戏记录。
+- 开发、测试和打包命令见 [README](../README.md)。Vite 生产输出调整为 dist/ui，便携版位于 dist/portable。
+
+### 移除旧版构建与原型
+
+- 源码和构建入口统一为 Tauri 2。旧版 PySide6 程序、Vue 原型和相关构建脚本已从当前版本移除。

@@ -1,0 +1,160 @@
+@import 'tailwindcss' source('./');
+@import './library.css';
+
+:root,
+[data-theme='dark'] {
+  --bg-app: #101114;
+  --bg-rail: #151619;
+  --bg-panel: #151619;
+  --bg-card: #1d1f23;
+  --bg-card-hover: #25272b;
+  --bg-elevated: #212326;
+  --bg-input: #1c1e22;
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.075);
+
+  --border: rgba(255, 255, 255, 0.075);
+  --border-subtle: rgba(255, 255, 255, 0.045);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text: #f2f3f5;
+  --text-dim: #a4a8b1;
+  --text-muted: #92979f;
+
+  --accent-solid: #c6f56a;
+  --accent-solid-text: #090a0d;
+  --game-accent: #c6f56a;
+  --status-on: #b9e767;
+  --status-on-bg: rgba(16, 185, 129, 0.14);
+  --danger: #ef4444;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.24);
+  --shadow-float: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --scrollbar: rgba(255, 255, 255, 0.12);
+  --scrollbar-hover: rgba(255, 255, 255, 0.24);
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --bg-app: #f4f5f7;
+  --bg-rail: #fafafa;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fafafa;
+  --bg-elevated: #ffffff;
+  --bg-input: #f4f5f7;
+  --bg-subtle: rgba(15, 23, 42, 0.04);
+  --bg-subtle-hover: rgba(15, 23, 42, 0.075);
+
+  --border: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.045);
+  --border-strong: rgba(15, 23, 42, 0.18);
+
+  --text: #09090b;
+  --text-dim: #52525b;
+  --text-muted: #676e79;
+
+  --accent-solid: #264800;
+  --accent-solid-text: #ffffff;
+  --game-accent: #437508;
+  --status-on: #16a34a;
+  --status-on-bg: rgba(22, 163, 74, 0.1);
+  --danger: #dc2626;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.06);
+  --shadow-float: 0 20px 50px rgba(15, 23, 42, 0.16);
+  --scrollbar: rgba(15, 23, 42, 0.14);
+  --scrollbar-hover: rgba(15, 23, 42, 0.28);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text);
+  font-family:
+    'Inter', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-hover);
+}
+
+/* Smooth fade & slide animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-panel-in {
+  animation: fadeIn 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-modal-in {
+  animation: modalIn 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Tactile keycap styling */
+.kbd-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: 'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 1px 0 var(--border);
+  color: var(--text);
+}

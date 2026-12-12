@@ -1,39 +1,34 @@
-# IDE
+# Editor
 .idea/
 .vscode/
 *.swp
 *.swo
 
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-dist/
-build/
-*.egg
-
-# Virtual environment
-venv/
-.venv/
-env/
-
-# OS
+# Operating system
 Thumbs.db
 .DS_Store
 
-# Project
+# Build and test output
+/node_modules/
+/src-tauri/target/
+/src-tauri/gen/
+/build/
+/dist/
+/playwright-report/
+/test-results/
+*.tsbuildinfo
+
+# Local mod data and portable executable
+/config/
+/resources/
+/test/
+/MOD Manager.exe
 mod_manager_config.json
 
-# Web 原型（web/）
-web/node_modules/
-web/shots/
-# 角色头像由 tools/sync_web_icons.py 从 resources/ 复制，属于派生产物，不入库
-web/public/icons/
+# Standalone Python utilities
+__pycache__/
+*.py[cod]
 
-# 本地资料与测试素材，不入库；docs/ 与 assets/ 属于仓库内容，请勿加入此列表
-test/
-tests/
-resources/
-mod_manager_config.json
-CLAUDE.md
-web/public/previews/
+# Local assistant settings
+/.claude/settings.local.json
+/CLAUDE.md
